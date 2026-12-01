@@ -1415,3 +1415,19 @@ error and the scene loads without it. "This run" shows each run's draws and faul
 entries are saved in the project (`project.json`, key `variations`, kept by IO-04's unknown-key
 rule), sent to every new sim process, and app runs store their draws in the log metadata. The
 toolbar is icon-only except Apply so the dock fits the 200 px column (§7.2.1 share unchanged).
+
+**D-154 — Owner's answers, round 2: PRD 1.7 approved, target users, M14 (2026-12-01).** The
+owner approved everything with the defaults ("I approve it all ... take recommended paths"):
+M13 merged (PR #8); PRD 1.7 (§5.19 IR-01..IR-10) approved, all `[v1]`; M14 = IR-02 autosave,
+IR-05 plot measurements, IR-07 job manager, IR-09 help and guided first run, plus DA-08 compare
+runs on one plot; then M15 = IR-04 scene builder + IR-06 configurations, then IR-03, IR-01. On
+cost the owner wants to pay as little as possible: IR-01 uses PyInstaller (free) and ships
+unsigned builds, with a "how to open an unsigned app" note per OS; no Apple Developer or
+code-signing purchase until the owner decides. Target users are **individuals, educational
+organizations and engineering teams**: three personas were added to §3 (independent engineer,
+instructor, small team lead). NG5 stays (no cloud, no accounts), so classroom and team needs are
+met with files and git, not servers. Following from the education target, IR-12 *course
+assignments* (pack a template + check suite, `simview grade` over a folder of submissions) is
+added as `[v1]`. FMU import (B-17) is promoted to IR-11 as an optional extra (`fmpy`, free,
+BSD) after M15; FMU export stays in the backlog. The MO-02 live check still waits for a quiet
+machine (two WebKit processes at ~68 % CPU each at the start of M14).
