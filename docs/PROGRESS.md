@@ -18,7 +18,7 @@ Decisions made along the way are in [DECISIONS.md](DECISIONS.md). Newest last.
 | M9: Monte Carlo + RL | ✅ Approved 2026-11-22, merged into `main` (PR #3) | `m9-monte-carlo-rl` | SE-08, SE-09, DA-05, DA-06, ML-01–ML-04 |
 | M10: Polish + hero demo | ✅ Approved 2026-11-22, merged into `main` (PR #4) | `m10-polish-demo` | NF-01–NF-09, TB-01, TB-02, DS-11 |
 | M11: Vision world model (PRD 1.4) | ✅ Approved 2026-11-22, merged into `main` (PR #5) | `m11-vision-world-model` | VW-01–VW-11 |
-| M12: Scenario tests + reproducibility (PRD 1.5) | Built 2026-11-22, awaiting approval | `m12-scenario-tests` | ST-01–ST-03, RP-01, RP-02 |
+| M12: Scenario tests + reproducibility (PRD 1.5) | ✅ Approved 2026-11-22, merged into `main` (PR #6) | `m12-scenario-tests` | ST-01–ST-03, RP-01, RP-02 |
 
 ## M1: Skeleton + design system
 
@@ -463,6 +463,20 @@ and DS-11 checks, (3) design QA of every panel in both themes, (4) README with G
   confirm. NF-02's floor here: MuJoCo's step alone is 45x, SimView's tick without user code
   about 26x; the rest is the example's 100 Hz IK controller and the end-effector FK it logs
   every tick.
+
+  **Mac rerun (reference hardware, 2026-12-01, `main` at 20602de):** Apple A18 Pro, macOS 27.2,
+  Python 3.12.8, `SIMVIEW_OFFLINE=1 python benchmarks/nf_bench.py` then `nf07 --full`:
+
+  | Target | Required | Measured | |
+  |---|---|---|---|
+  | NF-02 UC-3 arm RTF, dt 1 ms | >= 20x | 39.0x | ✅ |
+  | NF-03 UC-2 RTF, dt 1 ms | >= 10x | 11.9x | ✅ |
+  | NF-05 cold start | <= 4 s | start screen 0.57 s, main window 1.06 s | ✅ |
+  | NF-06 determinism | 1 log | 10 runs, 1 distinct log | ✅ |
+  | NF-07 10 min UC-2 memory | <= 2 GB | peak 839 MB (full 10-minute run) | ✅ |
+
+  NF-03 clears with ~19% headroom; anything that slows the UC-2 tick (more drones, more
+  logged channels) can push it under 10x again, so rerun after such changes.
 - Part 2 (TB-01, TB-02, DS-11): toolbox discovery through the `simview.toolboxes` entry point
   (D-119): `simview/toolboxes/registry.py`, the built-ins registered through it
   (`toolboxes/builtin.py`, entry points in pyproject.toml), toolbox blocks / entity types /
@@ -500,8 +514,8 @@ and DS-11 checks, (3) design QA of every panel in both themes, (4) README with G
 ### M10 requirement mapping
 
 - NF-01 ✅ trails merged into one actor (D-140, approved): ~96 fps on the GTX 1050 Ti (was 48); 30 fps regression test
-- NF-02 ⚠️ 9.5x vs 20x on this box; rerun `benchmarks/nf_bench.py` on the Mac (reference)
-- NF-03 ⚠️ 3.8x here (was 1.65x, Mac was 6.5x before the pass); Mac rerun pending
+- NF-02 ✅ 39.0x on the Mac (reference hardware, 2026-12-01); 9.5x on the Windows box
+- NF-03 ✅ 11.9x on the Mac (2026-12-01); 3.8x on the Windows box
 - NF-04 ✅ (M4 IPC test) · NF-05 ✅ 2.6 s · NF-06 ✅ · NF-07 ✅ 1055 MB · NF-08 ✅ CI on Windows,
   macOS, Linux · NF-09 ✅ core coverage ≥80% in CI
 - TB-01 ✅ TB-02 ✅ DS-11 ✅
@@ -601,16 +615,13 @@ command and the Python API. No new dependencies (stdlib `tomllib`, `xml`, `hashl
 
 ## Next
 
-1. M10 (PR #4) and M11 (PR #5) approved 2026-11-22 and merged into `main`, CI green on all
-   jobs (including macOS GL). M12 built on `m12-scenario-tests`, **awaiting approval**.
-   Approved 2026-11-22; PR #6. Owner asked to retune the EKF for the hero suite's 3σ check:
+1. M10 (PR #4), M11 (PR #5) and M12 (PR #6) approved 2026-11-22 and merged into `main`, CI
+   green on all jobs (including macOS GL). Owner asked to retune the EKF for the hero suite's 3σ check:
    the sweep showed the EKF is consistent and the check is what fails by chance (D-145
    update); retunes reverted. Owner picked changing the check: now 4σ for 1 s (D-146), hero
-   suite 8/8 and a 32-sample run 32/32. Open: the Mac NF-02/NF-03 rerun.
-2. macOS GL CI: the repo is public since 2026-11-20, so Actions runs again. The first run on
-   `main` (M7) is green except `gl (macos-latest)`, which crashes (exit 133) in
-   `test_scrubbing_redraws_the_real_viewport_within_100_ms`, the only GL test that opens the
-   whole main window; reproducible on re-run. It passed on M6 with the same dependency
-   versions, so suspect M7's main-window changes. Not bisected yet (can't be run from a
-   Claude terminal: try it locally, or bisect on a debug branch). Update: all GL tests,
-   including this one, pass locally on the Mac with `QT_QPA_PLATFORM=cocoa SIMVIEW_GL=1`.
+   suite 8/8 and a 32-sample run 32/32. The Mac NF-02/NF-03 rerun is done (2026-12-01):
+   every NF target passes on the reference hardware (table under M10 part 1).
+   **M1–M12 are complete.** Next scope is the owner's call: see `QUESTIONS_FOR_TOMORROW.md`
+   (repo root) and the candidates in PRD §5.18 / `docs/BACKLOG.md`.
+2. macOS GL CI: resolved. Every CI run since M10 (PRs #4–#6) is green on all jobs, including
+   `gl (macos-latest)`; the exit-133 crash from M7 has not come back (checked 2026-12-01).

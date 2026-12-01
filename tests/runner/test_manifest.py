@@ -74,6 +74,7 @@ def test_monte_carlo_runs_have_manifests(pid_copy, tmp_path):
 
 
 def test_rl_eval_episodes_have_manifests(tmp_path, monkeypatch):
+    pytest.importorskip("gymnasium")
     from simview.rl.metrics import TRAINING_ENV, TrainingRun
 
     monkeypatch.delenv(TRAINING_ENV, raising=False)
@@ -157,3 +158,29 @@ def test_runs_without_a_manifest_still_reproduce(pid_copy, tmp_path):
     result = reproduce(run.path)
     assert result.identical and not result.has_manifest
     assert "no manifest" in result.describe()
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
+def test_git_state_runs_no_repo_hooks_and_takes_no_lock(tmp_path):
+    """D-147: reading git state never runs the repo's fsmonitor command."""
+    import subprocess
+    import sys
+
+    repo = tmp_path / "proj"
+    repo.mkdir()
+    marker = tmp_path / "hook-ran"
+    hook = tmp_path / "hook.py"
+    hook.write_text(f"open({str(marker)!r}, 'w').close()\n")
+
+    def run(*args: str) -> None:
+        subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True)
+
+    run("init", "-q")
+    who = ["-c", "user.name=t", "-c", "user.email=t@example.com"]
+    run(*who, "commit", "-q", "--allow-empty", "-m", "x")
+    run("config", "core.fsmonitor", f"{sys.executable} {hook}")
+    (repo / "scene.py").write_text("# edited\n")
+
+    state = mf.git_state(repo)
+    assert state is not None and state["dirty"] is True
+    assert not marker.exists()

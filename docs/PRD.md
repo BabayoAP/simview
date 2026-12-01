@@ -1,6 +1,6 @@
 # SimView — Product Requirements Document
 
-**Version:** 1.5 · **Status:** Ready to build · **Owner:** Harrison
+**Version:** 1.6 · **Status:** Ready to build · **Owner:** Harrison
 
 **Changes in 1.1 (2026-11-18, approved by the owner):** added §5.10 Robotics depth (RB) and milestone
 **M3b: Robotics depth** before M4, which also finishes TB-ROBOT. Updated §8.3, §8.4, §9, §10, and §12.
@@ -31,6 +31,13 @@ milestone M12; no new core dependencies): §5.13 Scenario testing and regression
 randomization, faults and calibration (SR), §5.15 Policy evaluation (PE), §5.16 Synthetic data
 (SD), and §5.17 Reproducibility and review (RP). Less certain ideas are parked in
 [BACKLOG.md](BACKLOG.md). No existing requirement changed. The owner's answers to the open questions are D-137.
+
+**Changes in 1.6 (2026-12-01, approved by the owner 2026-12-01):** with M1–M12 done and
+every NF target met on the reference Mac, six `[v1]` additions in a new §5.18 *Operations, missions
+and CI* (MO): CI summaries for `simview test`, a performance regression gate, run-catalog
+housekeeping, a quadrotor battery and energy model, route editing in the viewport, and a mission
+metrics block for UC-2. Five less certain ideas went to [BACKLOG.md](BACKLOG.md) (B-12–B-16). The
+owner's answers are D-148: all defaults, and M13 (SR-01, SR-02, MO-02) is next.
 
 ---
 
@@ -479,6 +486,24 @@ manifest per run, a one-command reproduce check, a portable bundle, and timestam
 | RP-02 | Reproduce: `simview reproduce <run>` re-runs from the manifest and reports identical, or the first diverging signal and time (RI-05), and lists any environment differences. | Returns identical for every template on the same machine; with a different NumPy version it names that difference. | v1 |
 | RP-03 | Run bundles: export one or more runs as a single zip (logs, manifest, scene sources, report, notes) that another SimView opens read-only into its catalog. | A bundle made on Windows opens on macOS with replay and the report working. | v1 |
 | RP-04 | Review notes: timestamped notes and bookmarks on a run's timeline (author, time window, text, open/resolved), stored as a sidecar JSON, shown on the timeline, and included in reports and bundles. | Notes survive a bundle round trip; clicking a note moves the timeline like an RI-03 finding. | v1 |
+
+### 5.18 Operations, missions and CI (MO)
+
+*Since 1.6.* M12 made suites runnable in CI, and M10 met the NF targets, but three
+everyday gaps remain once a team uses SimView daily: CI output is a JUnit file nobody reads in a
+pull request, nothing stops a change from quietly losing the NF-03 headroom (11.9x against 10x on
+the reference Mac), and the run catalog only grows. UC-2 also lacks the two things drone delivery
+teams plan around first: energy (range and reserve) and editing a route without editing code.
+All items reuse existing pieces and add no dependencies.
+
+| ID | Requirement | Acceptance | Tag |
+|---|---|---|---|
+| MO-01 | CI summaries: `simview test --summary-md FILE` writes a Markdown summary (pass/fail counts, one line per failing case with its criterion, parameters and evidence window, baseline drifts), suitable for `$GITHUB_STEP_SUMMARY` or a PR comment. A documented example workflow (`examples/ci/simview-tests.yml`) runs a suite on push. | A suite with one planted failure produces a summary naming the case and criterion; the repo's own CI runs the example workflow on the hero suite and shows the summary. | v1 |
+| MO-02 | Performance regression gate: `benchmarks/nf_bench.py --json OUT` and `--baseline FILE` compare each NF measurement with a saved baseline and exit 1 when a throughput target drops more than a set tolerance (default 15%) or a target fails. Run by hand on the reference hardware before merging a milestone (CI runners are too noisy to gate on). | A planted 30% slowdown in the UC-2 tick fails the gate naming NF-03; an unchanged tree passes three times in a row. | v1 |
+| MO-03 | Run catalog housekeeping: `simview runs prune` with `--keep-last N`, `--older-than DAYS`, `--max-size GB`; a dry run by default (`--yes` deletes), and runs referenced by a baseline, bookmark, review note (RP-04) or open project are never removed. Also in the Runs panel as "Clean up…" with the same preview. | On a catalog of 50 runs with 3 protected, `--keep-last 10 --yes` leaves exactly the 10 newest plus the 3 protected; the dry run deletes nothing. | v1 |
+| MO-04 | Quadrotor battery and energy: an optional battery model on `Quadrotor` (capacity, internal resistance, voltage curve, power from rotor thrust and speed), logging state of charge, voltage and power; thrust falls off as voltage sags; a low-battery event RI scenarios can find. | Hover endurance matches the analytic estimate within 5%; a delivery route with 20% reserve passes an ST criterion `must_not: d0.battery.soc < 0.2`, and a longer route fails it. | v1 |
+| MO-05 | Route editing in the viewport: a drone's or vehicle's route waypoints are shown as handles; dragging one with the gizmo (VP-07) updates the route, with undo, and saves into the scene's parameters, so the next run (and its manifest, RP-01) uses it. | Moving a UC-2 waypoint 10 m changes that drone's logged path on the next run; undo restores it; the change appears in the run manifest's params. | v1 |
+| MO-06 | Mission metrics for UC-2: per drone and per fleet, delivery time, distance flown, energy used, route deviation (RMS and max) and minimum separation between drones, logged at the end of a run and usable as ST criteria and Monte Carlo outputs (DA-06). | On the hero template the metrics match values computed by hand from the log within 1e-9; the 50-trial Monte Carlo shows an energy histogram next to delivery time. | v1 |
 
 Experimental ideas that are not yet requirements (ROS 2 and autopilot bridges, cloud batch runs,
 VLA benchmarks, fleet operations, and more) are parked in [BACKLOG.md](BACKLOG.md).
