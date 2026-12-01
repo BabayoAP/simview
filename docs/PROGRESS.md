@@ -19,6 +19,7 @@ Decisions made along the way are in [DECISIONS.md](DECISIONS.md). Newest last.
 | M10: Polish + hero demo | ✅ Approved 2026-11-22, merged into `main` (PR #4) | `m10-polish-demo` | NF-01–NF-09, TB-01, TB-02, DS-11 |
 | M11: Vision world model (PRD 1.4) | ✅ Approved 2026-11-22, merged into `main` (PR #5) | `m11-vision-world-model` | VW-01–VW-11 |
 | M12: Scenario tests + reproducibility (PRD 1.5) | ✅ Approved 2026-11-22, merged into `main` (PR #6) | `m12-scenario-tests` | ST-01–ST-03, RP-01, RP-02 |
+| M13: Randomization + faults (PRD 1.6) | Built 2026-12-01, awaiting approval | `m13-randomization-faults` | SR-01, SR-02, MO-02 |
 
 ## M1: Skeleton + design system
 
@@ -613,6 +614,58 @@ command and the Python API. No new dependencies (stdlib `tomllib`, `xml`, `hashl
 - Hero demo checks run as a suite ✅ (finding above)
 - Tests: 677 pass (offline, 23 skipped), lint clean. Viewport untouched (no GL rerun needed).
 
+## M13: Randomization + faults (PRD 1.6, built 2026-12-01, awaiting approval)
+
+Branch `m13-randomization-faults` (off `main` after PR #7), PR #8. Owner's direction (D-148): more
+functionality and ease of use, toward industry software, so everything here works without
+writing Python: suite TOML, the command line, and a new GUI panel. No new dependencies.
+
+- SR-01 domain randomization (D-149): `scene.randomize({...})` over any numeric parameter of an
+  entity or sensor (globs like `d*.mass`, each match its own draw), `world.friction` /
+  `world.damping`, camera focal length, sensor mount pose (`mount_pos`, `mount_rpy`), and two
+  new delays: `Sensor.delay` and `Entity.input_delay` (D-151). Absolute, `scale` or `offset`;
+  one draw or one per element. Drawn from the run seed in their own stream; stored in the log
+  metadata (`variations`). Works through `sv.run`, `sv.sweep(variations=...)`, `make_env`
+  resets, suites and the app.
+- SR-02 fault injection (D-149..D-151): `scene.fault(kind, target, start, duration,
+  probability, ...)` with `dropout`, `gps_outage`, `freeze`, `bias`, `noise`, `stuck`,
+  `rotor_loss` (new `Quadrotor.disturbance`, D-150) and `command_delay`. Start and duration
+  can be distributions; each fault logs `fault.<name>`.
+- Plain-data forms everywhere: distribution text (`"uniform(0.9, 1.1)"`), `[scenario.randomize]`
+  and `[[scenario.fault]]` in suites (syntax checked when the suite loads), `simview run
+  --randomize/--fault` (one-line errors that list what exists), `load_scene(variations=...)`.
+- UC-2: parameter `gps_outage_at` (the "GPS outage 10 s" example) and
+  `templates/drone_delivery/faults.toml`: GPS outage, weak rotor (30 %), randomized drones.
+  20/20 cases pass. First run found the delayed-sensor NaN start (fixed, D-151).
+- Faults & Variations panel (D-153): lists the scene's own entries and the user's, dialogs that
+  offer only real targets with a help line per fault, Apply / New seed, "This run" draws and
+  windows, saved in the project, palette commands Add Fault / Add Variation / New Random Seed.
+- MO-02 performance gate (D-152): `nf_bench.py --json / --baseline / --tolerance / --repeat`,
+  calibrated against a reference workload for machine load.
+
+### M13 requirement mapping
+
+- SR-01 ✅ `tests/core/test_variation.py`: same seed byte-identical, new seed new draws; 1000
+  resets match Uniform / Normal / Choice / per-element offset statistics; works through
+  `sv.sweep` and `make_env` (repeatable by `reset(seed=)`); scale restores nominal every run;
+  sensor and input delay shift by whole samples / ticks; world friction and camera focal.
+- SR-02 ✅ one test per fault type with the expected signal effect in the declared window
+  (dropout, gps_outage, freeze, bias, noise, stuck, command_delay, rotor_loss), reproducible by
+  seed; random start and probability recorded in the metadata; UC-2 ships the GPS outage
+  example (`test_uc2_gps_outage_example`).
+- MO-02 ◐ gate logic tested (`tests/benchmarks/test_nf_gate.py`: 30 % drop fails naming NF-03,
+  load scaling, missed targets). The live acceptance (planted slowdown fails, 3 clean runs
+  pass) is **pending a quiet machine**: during this session two browser tabs pinned both
+  performance cores and NF-03 read 8.7–9.8x on an unchanged tree (D-152). Run:
+  `python benchmarks/nf_bench.py --repeat 3 --json benchmarks/baseline-mac.json`, then three
+  times `--repeat 3 --baseline benchmarks/baseline-mac.json`.
+- GUI (manual check, §0 rule 5): panel, empty state, Add Fault and Add Variation dialogs
+  rendered in both themes and checked; fixed from the screenshots: fault order (GPS outage
+  first), help text, option labels, default parameter (mass), truncated "This run" tooltips,
+  an empty message line. Not checked by a person at the mouse: the dialogs' keyboard flow.
+- Tests: 713 pass (offline, 23 skipped) + 19 GL tests on the Mac display, lint clean. Coverage
+  of the new core modules: `variation.py` 88 %, `distributions.py` 77 %.
+
 ## Next
 
 1. M10 (PR #4), M11 (PR #5) and M12 (PR #6) approved 2026-11-22 and merged into `main`, CI
@@ -621,7 +674,9 @@ command and the Python API. No new dependencies (stdlib `tomllib`, `xml`, `hashl
    update); retunes reverted. Owner picked changing the check: now 4σ for 1 s (D-146), hero
    suite 8/8 and a 32-sample run 32/32. The Mac NF-02/NF-03 rerun is done (2026-12-01):
    every NF target passes on the reference hardware (table under M10 part 1).
-   **M1–M12 are complete.** Next scope is the owner's call: see `QUESTIONS_FOR_TOMORROW.md`
-   (repo root) and the candidates in PRD §5.18 / `docs/BACKLOG.md`.
+   **M1–M12 are complete.** The owner took every default (D-148): M13 (SR-01, SR-02, MO-02)
+   is built on `m13-randomization-faults`, **awaiting approval**; open item: the MO-02 live
+   acceptance run on a quiet machine. PRD 1.7 draft (industry readiness) proposed, see
+   `QUESTIONS_FOR_TOMORROW.md`.
 2. macOS GL CI: resolved. Every CI run since M10 (PRs #4–#6) is green on all jobs, including
    `gl (macos-latest)`; the exit-133 crash from M7 has not come back (checked 2026-12-01).

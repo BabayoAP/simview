@@ -97,6 +97,10 @@ class SimClient:
     def reset(self) -> None:
         self.send(proto.RESET)
 
+    def set_variations(self, data: dict[str, Any] | None, seed: int | None = None) -> None:
+        """Faults & Variations panel (SR-01/02): reload the scene with these added."""
+        self.send(proto.VARIATIONS, data=data, seed=seed)
+
     def set_speed(self, speed: float) -> None:
         """Playback speed as a multiple of real time (0.1-10); 0 runs as fast as possible."""
         self.send(proto.SPEED, speed=speed)

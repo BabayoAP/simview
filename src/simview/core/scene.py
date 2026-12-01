@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any, TypeVar
 
 from simview.core.entity import Entity
 from simview.core.params import PREFIX, Params, Value
+from simview.core.variation import Fault, Variations, fault_from_data, make_fault
 
 if TYPE_CHECKING:
     import numpy as np
@@ -120,6 +121,7 @@ class Scene:
         self.metrics: dict[str, Callable[[Any], float]] = {}  # SE-08: name -> fn(run)
         self.task: dict[str, Any] | None = None  # ML-01: the scene's RL task, see rl_task()
         self.pipelines: list[Any] = []  # VW-04: perception pipelines, see add_pipeline()
+        self.variations = Variations(self)  # SR-01 / SR-02: see randomize() and fault()
 
     def _param_declared(self, name: str, value: Value) -> None:
         if isinstance(value, float):
@@ -148,6 +150,56 @@ class Scene:
         if unknown:
             raise TypeError(f"rl_task() got unknown arguments: {', '.join(unknown)}")
         self.task = spec
+
+    def randomize(self, spec: Mapping[str, Any]) -> None:
+        """Domain randomization (SR-01): each run draws these values from its seed.
+
+            scene.randomize({
+                "d*.mass": {"scale": "uniform(0.9, 1.1)"},  # each drone, +-10 %
+                "d0.gps.noise_std": "uniform(0.5, 2.0)",     # absolute
+                "d0.imu.delay": "choice(0, 0.005, 0.01)",    # sensor delay (s)
+                "d0.input_delay": "uniform(0, 0.02)",        # actuator delay (s)
+            })
+
+        Paths are `<entity>.<attribute>` or `<entity>.<sensor>.<attribute>` (the entity part
+        may be a glob), or `world.friction` / `world.damping`. A value is a number or a
+        distribution (`sv.Uniform(...)`, `{"uniform": [a, b]}`, `"uniform(a, b)"`), or a table
+        with `set`, `scale` (times nominal) or `offset` (plus nominal), and `each = True` for a
+        separate draw per array element. Call it after the targets exist."""
+        self.variations.randomize(spec)
+
+    def fault(
+        self,
+        kind: str,
+        target: str,
+        *,
+        start: Any = 0.0,  # noqa: ANN401 - seconds or a distribution
+        duration: Any = None,  # noqa: ANN401
+        probability: float = 1.0,
+        name: str = "",
+        **options: Any,
+    ) -> Fault:
+        """Fault injection (SR-02). Sensor faults (target `<entity>.<sensor>`): `dropout`,
+        `gps_outage` (no measurements), `freeze` (stuck reading), `bias` (`value=`), `noise`
+        (`std=`). Entity faults (target `<entity>`): `stuck` (input held), `rotor_loss`
+        (Quadrotor; `rotor=0..3`, `fraction=1.0`), `command_delay` (`delay=` s).
+
+        `start` / `duration` are seconds or distributions (`duration=None`: to the end), and
+        `probability` is the chance the fault happens in a run. The run logs `fault.<name>`
+        (1 while active); `name` defaults to `<kind>_<target>`."""
+        f = make_fault(kind, target, start, duration, probability, name, options, f"fault {kind!r}")
+        return self.variations.add_fault(f)
+
+    def add_variations(
+        self,
+        randomize: Mapping[str, Any] | None = None,
+        faults: Sequence[Mapping[str, Any]] = (),
+    ) -> None:
+        """Randomizations and faults as plain data (from TOML, JSON, the CLI or the GUI)."""
+        if randomize:
+            self.randomize(randomize)
+        for i, f in enumerate(faults):
+            self.variations.add_fault(fault_from_data(f, f"fault {i + 1}"))
 
     def physics(self) -> World:
         """The scene's MuJoCo world (created on first use, so ODE-only scenes never load it)."""

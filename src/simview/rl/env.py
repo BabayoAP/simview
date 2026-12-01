@@ -216,7 +216,8 @@ class SimEnv(gym.Env):
         if self.logger is not None:
             name = f"env{self.env_index}-ep{self.episode:06d}.parquet"
             path = self.record_dir / EPISODE_DIR / name
-            meta = run_metadata(self.scene, self.sim.t, source="rl", params=None)
+            drawn = self.sim.variations.record() if self.sim.variations is not None else None
+            meta = run_metadata(self.scene, self.sim.t, "rl", None, drawn)
             self.logger.write(path, meta)
             write_context(path, self.scene)
             log_path = str(path)

@@ -69,6 +69,11 @@ REPLAY, REPLAYED = "replay", "replayed"
 # it before its next tick and answers {"event": PARAMS, "values": {name: value}} (also on a
 # rejected value, so the UI's copy stays right).
 PARAM, PARAMS = "param", "params"
+# Faults & Variations panel (SR-01/02): {"cmd": VARIATIONS, "data": {"randomize": {...},
+# "faults": [...]}, "seed": int | None}. The sim reloads the scene with them added (and the
+# seed, if given) and answers READY, whose "robustness" key carries what the panel shows:
+# the scene's own declarations, the targets it offers, this run's draws, and any error.
+VARIATIONS = "variations"
 # Events, sim -> UI: {"event": name, ...}
 READY, ERROR, LOG, DRAWS, STOPPED = "ready", "error", "log", "draws", "stopped"
 # Per-tick history rows (VP-05, DA-01): {"event": ROWS, "rows": (n, width) float64 array}.

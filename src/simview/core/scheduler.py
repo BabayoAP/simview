@@ -9,6 +9,7 @@ import numpy as np
 from simview.core.draw import DrawList
 from simview.core.rng import make_rng
 from simview.core.scene import Context, Scene
+from simview.core.variation import RunVariations
 
 
 def tick_count(duration: float, dt: float) -> int:
@@ -31,6 +32,10 @@ class Sim:
         self.params = scene.params  # SC-05: changes take effect on the next tick
         self.action: object = None  # ML-01: set by the RL env before each step
         self.params.freeze()
+        # SR-01 / SR-02: this run's randomized values and fault windows, drawn from the seed
+        # before anything resets (sensor delays and camera intrinsics are read at reset).
+        self.variations: RunVariations | None = None
+        draw = scene.variations.apply(self) if scene.variations else None
         for e in scene.entities.values():
             e.reset()
             e.validate()
@@ -47,6 +52,11 @@ class Sim:
         self.sensors = [(s, round(1.0 / (s.rate * self.dt))) for s in scene.sensors()]
         for s, _ in self.sensors:
             s.reset(self)
+        if draw is not None:
+            draw.bind(self)
+            self.variations = draw
+        elif any(getattr(e, "input_delay", 0.0) for e in scene.entities.values()):
+            self.variations = RunVariations.empty(self)  # an input delay without randomize()
         # VW-02/VW-04: camera streams and perception pipelines, stepped after sensors sample.
         self.streams: dict[str, Any] = {}
         for s, _ in self.sensors:
@@ -76,14 +86,25 @@ class Sim:
         for p, _ in self.pipelines:
             p.close()
 
+    def fault_state(self, name: str) -> float:
+        """1.0 while the named fault (SR-02) is active, else 0.0 (logged as `fault.<name>`)."""
+        v = self.variations
+        return 0.0 if v is None else v.state(name, self.tick)
+
     def _sample(self, force: bool = False) -> None:
         due = [s for s, period in self.sensors if force or self.tick % period == 0]
         if not due:
             return
         if self.scene.world is not None and any(s.uses_world for s in due):
             self.scene.world.kinematics()  # ray casts need this tick's geometry
+        faults = self.variations.sensor_faults if self.variations is not None else None
         for s in due:
-            s.sample(self)
+            if faults and id(s) in faults:
+                before = (s.value, s.t, s.tick)
+                s.sample(self)
+                self.variations.after_sample(s, before, self.tick)  # type: ignore[union-attr]
+            else:
+                s.sample(self)
 
     def _perceive(self, force: bool = False) -> None:
         for p, period in self.pipelines:
@@ -102,8 +123,17 @@ class Sim:
                     self.draw.end()
                 for name, u in (out or {}).items():
                     self.scene[name].u = np.asarray(u, dtype=np.float64)
-        for e in self.scene.entities.values():
-            e.advance(t, self.dt)
+        v = self.variations
+        if v is not None and v.inputs:
+            v.before_advance(self.tick)  # SR-01 input delay, SR-02 actuator faults
+            try:
+                for e in self.scene.entities.values():
+                    e.advance(t, self.dt)
+            finally:
+                v.after_advance()
+        else:
+            for e in self.scene.entities.values():
+                e.advance(t, self.dt)
         if self.scene.world is not None:
             self.scene.world.step(t, self.dt)
         self.tick += 1

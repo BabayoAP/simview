@@ -1,0 +1,59 @@
+# Robustness checks for the delivery fleet (SR-01 domain randomization, SR-02 fault injection):
+#     simview test src/simview/templates/drone_delivery/faults.toml
+# Each run draws its own fault times and drone parameters from its seed, so the suite repeats
+# exactly. Every fault is logged as fault.<name> (1 while active) for plots and run scans.
+name = "Drone delivery (faults and randomization)"
+
+[[scenario]]
+name = "GPS outage 10 s"
+scene = "scene.py"
+duration = 30
+samples = 6
+seed = 0
+metrics = ["delivery_time", "rms_error"]
+criteria = [
+    { name = "d0 delivers", must = "d0_delivered > 0 within 28 s" },
+    { name = "d0 estimate within 3 m", must_not = "d0_err > 3" },
+    { name = "on route", must_not = "d0_dev > 5" },
+]
+[scenario.params]
+gps_outage_at = { uniform = [4.0, 14.0] }  # the template's own 10 s outage of d0's GPS
+
+[[scenario]]
+name = "weak rotor"
+scene = "scene.py"
+duration = 30
+samples = 6
+seed = 0
+metrics = ["delivery_time", "max_deviation"]
+criteria = [
+    { name = "d1 delivers", must = "d1_delivered > 0 within 28 s" },
+    { name = "d1 stays airborne", must_not = "d1.z < 0.3 and t > 3 and t < 20" },
+    { name = "on route", must_not = "d1_dev > 5" },
+]
+[[scenario.fault]]
+kind = "rotor_loss"
+target = "d1"
+name = "weak_rotor"
+rotor = 2
+fraction = 0.3  # the rotor gives 30 % less thrust
+start = { uniform = [4.0, 12.0] }
+duration = 4
+
+[[scenario]]
+name = "randomized drones"
+scene = "scene.py"
+duration = 30
+samples = 8
+seed = 0
+metrics = ["delivery_time", "rms_error", "max_deviation"]
+criteria = [
+    { name = "all deliver", must = "min(min(d0_delivered, d1_delivered), d2_delivered) > 0 within 28 s" },
+    { name = "on route", must_not = "max(max(d0_dev, d1_dev), d2_dev) > 5" },
+]
+[scenario.randomize]
+"d*.mass" = { scale = "uniform(0.85, 1.15)" }      # payload and battery spread
+"d*.drag" = { scale = "uniform(0.8, 1.2)" }
+"d*.imu.delay" = "choice(0, 0.005, 0.01)"          # s
+"d*.input_delay" = "uniform(0, 0.02)"              # s, motor and ESC lag
+"d*.gps.mount_pos" = { offset = "normal(0, 0.05)", each = true }  # m, antenna placement

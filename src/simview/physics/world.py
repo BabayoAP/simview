@@ -290,6 +290,31 @@ class World:
         assert self._data is not None
         return self._data
 
+    # -- SR-01: randomizable physics ------------------------------------------------------
+    @property
+    def friction(self) -> np.ndarray:
+        """Sliding friction of every geom (MuJoCo `geom_friction[:, 0]`), settable."""
+        return self.model.geom_friction[:, 0].copy()
+
+    @friction.setter
+    def friction(self, values: np.ndarray) -> None:
+        values = np.asarray(values, dtype=np.float64)
+        if values.shape != (self.model.ngeom,) or np.any(values < 0):
+            raise ValueError(f"friction needs {self.model.ngeom} values >= 0")
+        self.model.geom_friction[:, 0] = values
+
+    @property
+    def damping(self) -> np.ndarray:
+        """Joint damping of every degree of freedom (MuJoCo `dof_damping`), settable."""
+        return self.model.dof_damping.copy()
+
+    @damping.setter
+    def damping(self, values: np.ndarray) -> None:
+        values = np.asarray(values, dtype=np.float64)
+        if values.shape != (self.model.nv,) or np.any(values < 0):
+            raise ValueError(f"damping needs {self.model.nv} values >= 0")
+        self.model.dof_damping[:] = values
+
     # -- running --------------------------------------------------------------------------
     def reset(self) -> None:
         """Start of a run: MuJoCo state from the members' `x` (already reset to `x0`)."""

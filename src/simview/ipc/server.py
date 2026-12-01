@@ -52,6 +52,8 @@ class _Forward(io.TextIOBase):
 class Server:
     def __init__(self, scene_path: str, address: str, key: bytes = b"") -> None:
         self.scene_path = scene_path
+        self.extra_variations: dict[str, Any] | None = None  # from the Faults & Variations panel
+        self.seed_override: int | None = None
         self.key = key  # signs every message both ways (D-136); SimClient passes a random one
         self.ctx = zmq.Context()
         self.sock = self.ctx.socket(zmq.PAIR)
@@ -81,7 +83,9 @@ class Server:
         self.running = False
         try:
             scene = load_scene(Path(self.scene_path))
+            robustness = self._add_panel_variations(scene)
             sim = Sim(scene)
+            robustness["drawn"] = sim.variations.record() if sim.variations is not None else {}
             desc = proto.describe(scene)
         except Exception:  # noqa: BLE001 - any user error must reach the console (NF-10)
             self.error()
@@ -111,6 +115,7 @@ class Server:
                 "rows": self.row_layout,
                 "shm": self.buffer.name,
                 "description": desc,
+                "robustness": robustness,
             }
         )
         try:
@@ -137,6 +142,31 @@ class Server:
                 self.scene.world.reset()
             self.sim.tick = 0
         self.send({"event": proto.REPLAYED, "rows": rows, "dt": dt, "path": path})
+
+    def _add_panel_variations(self, scene: Any) -> dict[str, Any]:  # noqa: ANN401 - a Scene
+        """Add the panel's randomizations and faults to the freshly loaded scene. A bad one
+        is reported to the panel and the console; the scene still loads without them."""
+        from simview.core.variation import VariationError, describe_targets
+
+        info: dict[str, Any] = {
+            "declared": scene.variations.to_data(),  # the scene file's own
+            "targets": describe_targets(scene),
+            "error": "",
+        }
+        if self.seed_override is not None:
+            scene.seed = self.seed_override
+        info["seed"] = scene.seed
+        if self.extra_variations:
+            before = (list(scene.variations.randomizations), list(scene.variations.faults))
+            try:
+                scene.add_variations(
+                    self.extra_variations.get("randomize"), self.extra_variations.get("faults", ())
+                )
+            except VariationError as exc:
+                scene.variations.restore(*before)
+                info["error"] = str(exc)
+                self.send({"event": proto.LOG, "stream": "stderr", "text": f"{exc}\n"})
+        return info
 
     def _close_sim(self) -> None:
         """End the current run (`Sim.close()`); a failing user `close()` reaches the console."""
@@ -201,6 +231,12 @@ class Server:
         if cmd == proto.QUIT:
             return False
         if cmd == proto.RESET:
+            self.load()
+            return True
+        if cmd == proto.VARIATIONS:
+            self.extra_variations = msg.get("data") or None
+            seed = msg.get("seed")
+            self.seed_override = None if seed is None else int(seed)
             self.load()
             return True
         if cmd == proto.REPLAY:

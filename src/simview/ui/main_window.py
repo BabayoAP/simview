@@ -67,6 +67,7 @@ DOCKS: tuple[tuple[str, str, Qt.DockWidgetArea], ...] = (
     ("signals", "Signals", Qt.DockWidgetArea.LeftDockWidgetArea),
     ("inspector", "Inspector", Qt.DockWidgetArea.RightDockWidgetArea),
     ("workspace", "Workspace", Qt.DockWidgetArea.RightDockWidgetArea),
+    ("robustness", "Faults & Variations", Qt.DockWidgetArea.RightDockWidgetArea),
     ("timeline", "Timeline", Qt.DockWidgetArea.BottomDockWidgetArea),
     ("plots", "Plots", Qt.DockWidgetArea.BottomDockWidgetArea),
     ("console", "Console / Editor", Qt.DockWidgetArea.BottomDockWidgetArea),
@@ -189,6 +190,9 @@ class MainWindow(QMainWindow):
         reg("sim.toggle", "Run / Pause", self.toggle_run, "Space", "Simulation")
         reg("sim.step", "Step Forward One Tick", self.step, ".", "Simulation")
         reg("sim.step_back", "Step Back One Tick", self.step_back, ",", "Simulation")
+        reg("sim.add_fault", "Add Fault…", self._add_fault, None, "Simulation")
+        reg("sim.add_variation", "Add Variation…", self._add_variation, None, "Simulation")
+        reg("sim.new_seed", "New Random Seed", self._new_seed, None, "Simulation")
         reg("timeline.start", "Go to Start of Recording", self.to_start, None, "Simulation")
         reg("timeline.live", "Go to Live (End of Recording)", self.to_live, None, "Simulation")
         reg("plots.export_data", "Export Data…", self.export_data_dialog, None, "File")
@@ -426,6 +430,12 @@ class MainWindow(QMainWindow):
             return self.bev_panel
         if name == "training":
             return QWidget()  # replaced by the Training panel right after the docks are built
+        if name == "robustness":
+            from simview.ui.robustness_panel import RobustnessPanel
+
+            self.robustness = RobustnessPanel(self.show_start_screen.emit)
+            self.robustness.apply_requested.connect(self._apply_variations)
+            return self.robustness
         if name == "timeline":
             hint = "Run a simulation to scrub through time."
             return EmptyState("clock-3", hint, "Run", a("sim.run").trigger, compact=True)
@@ -474,6 +484,8 @@ class MainWindow(QMainWindow):
             self.addDockWidget(area, d[name])
         self.splitDockWidget(d["scene_tree"], d["signals"], Qt.Orientation.Vertical)
         self.splitDockWidget(d["inspector"], d["workspace"], Qt.Orientation.Vertical)
+        self.tabifyDockWidget(d["workspace"], d["robustness"])
+        d["workspace"].raise_()
         self.splitDockWidget(d["timeline"], d["plots"], Qt.Orientation.Vertical)
         self.splitDockWidget(d["plots"], d["console"], Qt.Orientation.Horizontal)
         self.tabifyDockWidget(d["console"], d["runs"])
@@ -550,6 +562,7 @@ class MainWindow(QMainWindow):
         self._ensure_scene_panels()
         self.client = SimClient()
         self.client.start(self.scene_path)
+        self._send_variations()
         self.opened_run = None
         assert self.runs is not None
         self.runs.set_folder(self.runs_folder())
@@ -662,6 +675,7 @@ class MainWindow(QMainWindow):
             kind = ev["event"]
             if kind == proto.READY:
                 self._on_ready(ev["description"])
+                self.robustness.set_info(ev.get("robustness"))
             elif kind == proto.ROWS:
                 if self.history is not None:
                     self.history.append(ev["rows"])
@@ -967,6 +981,7 @@ class MainWindow(QMainWindow):
     def run(self) -> None:
         if self._has_scene() and not self.client.alive and self.scene_path is not None:
             self.client.start(self.scene_path)  # after a crash: a fresh sim process
+            self._send_variations()
             self.playback.reset(None)
         self._transport(self.playback.play)
 
@@ -1005,6 +1020,36 @@ class MainWindow(QMainWindow):
         self.playback.preview = h.index_at(t) if t is not None and h is not None and h.n else None
         if self.client is not None:
             self.show_time()
+
+    # ----- faults and variations (SR-01, SR-02) ---------------------------------------
+    def _send_variations(self) -> None:
+        """A new sim process gets the panel's entries (e.g. saved with the project)."""
+        r = self.robustness
+        if self.client is not None and (r.user_data() is not None or r.seed is not None):
+            self.client.set_variations(r.user_data(), r.seed)
+
+    def _apply_variations(self, data: Any, seed: Any) -> None:  # noqa: ANN401
+        """Apply in the Faults & Variations panel: like Stop and Reset, with the entries."""
+        if not self._has_scene():
+            return
+        self.playback.pause()
+        self.save_live_run()
+        self.client.set_variations(data, seed)
+        self.statusBar().showMessage("Reloading the scene with the faults and variations…", 3000)
+
+    def _add_fault(self) -> None:
+        self._focus_dock("robustness")()
+        if self.robustness.add_fault() is not None:
+            self.robustness.apply()
+
+    def _add_variation(self) -> None:
+        self._focus_dock("robustness")()
+        if self.robustness.add_variation() is not None:
+            self.robustness.apply()
+
+    def _new_seed(self) -> None:
+        self._focus_dock("robustness")()
+        self.robustness.new_seed()
 
     def stop(self) -> None:
         """Stop and reset: the scene file is loaded again from the start. A live run is saved
@@ -1121,6 +1166,7 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage(str(exc), 6000)
             return None
         self._set_project(p)
+        self.robustness.set_user_data(p.extra.get("variations"))
         add_recent_project(self.settings, str(p.path))
         script = p.script_path
         if script is not None and script.is_file():
@@ -1178,6 +1224,11 @@ class MainWindow(QMainWindow):
             p.diagram = p.relative(diagram.path) if diagram.path is not None else None
         if self.scene_path is not None:
             self.scene_path = p.set_scene(self.scene_path)
+        variations = self.robustness.user_data()  # SR-01/02 panel entries
+        if variations:
+            p.extra["variations"] = variations
+        else:
+            p.extra.pop("variations", None)
         manifest = p.save()
         self.statusBar().showMessage(f"Saved project {p.name}", 3000)
         return manifest
@@ -1224,6 +1275,9 @@ class MainWindow(QMainWindow):
                 k: (v.tolist() if hasattr(v, "tolist") else v) for k, v in desc.params.items()
             },
         }
+        drawn = self.robustness.info.get("drawn")
+        if drawn:
+            meta["variations"] = drawn  # SR-01/02: what this run drew
         write_table(h.table(meta), path)
         self.perception_history.write(path)  # VW-09: `<run>.perception/` beside the log
         scene_file = str(self.scene_path.resolve()) if self.scene_path is not None else None

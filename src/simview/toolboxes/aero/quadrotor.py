@@ -78,6 +78,9 @@ class Quadrotor(Entity):
         self.max_torque = float(max_torque)
         self.drag = float(drag)
         self.wind = wind
+        # SR-02: (thrust, tau_x, tau_y, tau_z) added after input clipping while a fault such as
+        # a lost rotor acts on the airframe; None otherwise (D-150).
+        self.disturbance: tuple[float, float, float, float] | None = None
 
     @property
     def hover_thrust(self) -> float:
@@ -103,6 +106,9 @@ class Quadrotor(Entity):
         # Scalar math on purpose: this runs four times per tick (RK4) per drone, and NumPy's
         # cross / norm / clip cost more than the arithmetic on 3-vectors (NF-03).
         thrust, (tx, ty, tz) = self.inputs(u)
+        if self.disturbance is not None:
+            dthr, dx, dy, dz = self.disturbance
+            thrust, tx, ty, tz = max(thrust + dthr, 0.0), tx + dx, ty + dy, tz + dz
         vx, vy, vz, qw, qx, qy, qz, wx, wy, wz = x[3:13].tolist()
         n = math.sqrt(qw * qw + qx * qx + qy * qy + qz * qz)
         qw, qx, qy, qz = qw / n, qx / n, qy / n, qz / n
@@ -163,8 +169,12 @@ class Quadrotor(Entity):
             # RK4 on Python floats (NF-03): the input and the wind are constant over a tick,
             # so they're read once instead of at each of the four stages.
             thrust, tau = self.inputs(self.u)
-            a = thrust / self.mass
             tq = tuple(tau.tolist())
+            if self.disturbance is not None:  # SR-02, same as in `derivative`
+                dthr, dx, dy, dz = self.disturbance
+                thrust = max(thrust + dthr, 0.0)
+                tq = (tq[0] + dx, tq[1] + dy, tq[2] + dz)
+            a = thrust / self.mass
             air = tuple(self.air().tolist()) if self.wind is not None else (0.0, 0.0, 0.0)
             self._j = tuple(self.inertia.tolist())
             x = self.x.tolist()
