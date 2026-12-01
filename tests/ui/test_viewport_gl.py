@@ -470,5 +470,7 @@ def test_nf01_twenty_entities_and_a_50k_cloud_frame_time(qapp):
     vp.close_viewport()
     vp.close()
     print(f"NF-01 median frame {np.median(times) * 1e3:.1f} ms")
-    budget = 1 / 30 if not os.environ.get("CI") else 0.15  # CI renders in software
+    # CI renders in software: the 50k cloud alone takes ~150 ms there, so the CI bound is a
+    # smoke check (D-148); the 30 fps target is measured on a real GPU.
+    budget = 1 / 30 if not os.environ.get("CI") else 0.3
     assert np.median(times) < budget, f"median frame {np.median(times) * 1e3:.1f} ms"

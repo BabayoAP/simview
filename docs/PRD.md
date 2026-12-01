@@ -1,6 +1,6 @@
 # SimView — Product Requirements Document
 
-**Version:** 1.5 (1.6 draft below, not yet approved) · **Status:** Ready to build · **Owner:** Harrison
+**Version:** 1.6 · **Status:** Ready to build · **Owner:** Harrison
 
 **Changes in 1.1 (2026-11-18, approved by the owner):** added §5.10 Robotics depth (RB) and milestone
 **M3b: Robotics depth** before M4, which also finishes TB-ROBOT. Updated §8.3, §8.4, §9, §10, and §12.
@@ -32,12 +32,12 @@ randomization, faults and calibration (SR), §5.15 Policy evaluation (PE), §5.1
 (SD), and §5.17 Reproducibility and review (RP). Less certain ideas are parked in
 [BACKLOG.md](BACKLOG.md). No existing requirement changed. The owner's answers to the open questions are D-137.
 
-**Proposed for 1.6 (2026-12-01, draft, NOT approved; nothing here is built):** with M1–M12 done and
+**Changes in 1.6 (2026-12-01, approved by the owner 2026-12-01):** with M1–M12 done and
 every NF target met on the reference Mac, six `[v1]` additions in a new §5.18 *Operations, missions
 and CI* (MO): CI summaries for `simview test`, a performance regression gate, run-catalog
 housekeeping, a quadrotor battery and energy model, route editing in the viewport, and a mission
 metrics block for UC-2. Five less certain ideas went to [BACKLOG.md](BACKLOG.md) (B-12–B-16). The
-owner's questions are in `QUESTIONS_FOR_TOMORROW.md`. Strike any MO item before approving.
+owner's answers are D-148: all defaults, and M13 (SR-01, SR-02, MO-02) is next.
 
 ---
 
@@ -487,9 +487,9 @@ manifest per run, a one-command reproduce check, a portable bundle, and timestam
 | RP-03 | Run bundles: export one or more runs as a single zip (logs, manifest, scene sources, report, notes) that another SimView opens read-only into its catalog. | A bundle made on Windows opens on macOS with replay and the report working. | v1 |
 | RP-04 | Review notes: timestamped notes and bookmarks on a run's timeline (author, time window, text, open/resolved), stored as a sidecar JSON, shown on the timeline, and included in reports and bundles. | Notes survive a bundle round trip; clicking a note moves the timeline like an RI-03 finding. | v1 |
 
-### 5.18 Operations, missions and CI (MO) — 1.6 draft, not approved
+### 5.18 Operations, missions and CI (MO)
 
-*Proposed 2026-12-01.* M12 made suites runnable in CI, and M10 met the NF targets, but three
+*Since 1.6.* M12 made suites runnable in CI, and M10 met the NF targets, but three
 everyday gaps remain once a team uses SimView daily: CI output is a JUnit file nobody reads in a
 pull request, nothing stops a change from quietly losing the NF-03 headroom (11.9x against 10x on
 the reference Mac), and the run catalog only grows. UC-2 also lacks the two things drone delivery

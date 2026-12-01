@@ -1338,3 +1338,16 @@ scene itself is code and runs anyway (D-136), so this is hygiene, not a trust-bo
 rest of the M12 pass found nothing: criteria are parsed by regex and evaluated by RI's own
 expression evaluator (no `eval`), the HTML report escapes every user string, and JUnit is written
 with `xml.etree`.
+
+**D-148 — Owner's answers to the 2026-12-02 questions (2026-12-01).** The owner approved PR #7 and
+took every default: (1) M13 is SR-01 + SR-02 (domain randomization, fault injection); (2) PRD 1.6
+(§5.18, MO-01–MO-06) approved as written, out of MVP, with MO-02 built in M13; (3) no backlog item
+promoted yet; (4) `uv.lock` goes in `.gitignore`; (5) NF targets are judged on the reference Mac,
+Windows numbers are informational; (6) an NF-03 drop below 10x blocks a milestone and is fixed in
+it; (7) PRs as before. New direction from the owner: **more focus on functionality and ease of use,
+with the aim of turning SimView into industry software in the class of MATLAB/Simulink, Onshape
+and AutoCAD.** So M13's features must be usable without writing Python (TOML suites and the GUI),
+not only from the API, and a PRD 1.7 draft proposes the industry-readiness work.
+Also: PR #7's `gl (ubuntu-latest)` failed NF-01 at 150.3 ms against the 150 ms CI bound (software
+OpenGL on the runner; the 50k cloud alone is ~150 ms there). The CI bound for that one test is now
+0.3 s; it is a smoke check, the 30 fps target stays on a real GPU.
