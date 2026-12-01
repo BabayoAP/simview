@@ -1351,3 +1351,67 @@ not only from the API, and a PRD 1.7 draft proposes the industry-readiness work.
 Also: PR #7's `gl (ubuntu-latest)` failed NF-01 at 150.3 ms against the 150 ms CI bound (software
 OpenGL on the runner; the 50k cloud alone is ~150 ms there). The CI bound for that one test is now
 0.3 s; it is a smoke check, the 30 fps target stays on a real GPU.
+
+**D-149 — Randomization and faults are declared as data, drawn per run (M13, SR-01/02).**
+`scene.randomize({...})`, `scene.fault(...)` and `scene.add_variations(...)` all take the same
+plain-data form, which `[scenario.randomize]` / `[[scenario.fault]]` in suites, `simview run
+--randomize/--fault`, `sv.sweep(variations=...)` and the Faults & Variations panel also use, so a
+setup tried in one place can be pasted into another. Distributions moved to
+`simview/core/distributions.py` (still `sv.Uniform` etc.) and gained a text form
+(`"uniform(0.9, 1.1)"`, parsed by a small grammar, never evaluated). Paths are
+`<entity>.<attribute>` or `<entity>.<sensor>.<attribute>`, the entity part a glob (each match
+draws its own value), plus `world.friction` / `world.damping` on the MuJoCo world. Values are
+absolute, `scale` (times nominal) or `offset` (plus nominal); arrays get one draw, or one per
+element with `each`. Nominal values are captured when declared and restored before every draw,
+so nothing compounds across runs. Draws come from `PCG64([seed, crc32("simview.variation")])`, a
+stream separate from `sim.rng` and the sensors' (D-091), so adding a randomization changes no
+other noise. Scene parameters are refused (they are read while the scene file runs; sweep them
+instead), as is run state (`x`, `t`, `tick`, `value`, `rate`, a sensor's raw `mount`); start
+states go through `x0`. The run's draws and fault windows are stored in the log metadata under
+`variations`, only when the scene has some, so every other log stays byte-identical. Faults log
+a `fault.<name>` channel (1 while active). Bad paths, kinds and options fail at declaration with
+the available choices listed (numeric attributes, sensors, entities).
+
+**D-150 — Rotor loss on a collective-thrust quadrotor (M13, SR-02).** The quadrotor takes
+collective thrust and body torques, not four motor commands, so `rotor_loss` removes
+`fraction x thrust / 4` from the collective and adds that rotor's moment (X layout, PX4 order:
+0 front-right, 1 back-left, 2 front-left, 3 back-right; arm 0.17 m) and its drag torque (0.016
+N m/N) as a disturbance. The disturbance is a new `Quadrotor.disturbance` applied after input
+clipping, in both `derivative` and the RK4 fast path (D-118), because the airframe feels a lost
+rotor whatever the controller asks. On UC-2's d1: 30 % loss is absorbed, 60 % doubles route
+deviation, 100 % crashes it.
+
+**D-151 — Sensor delay, input delay, and how sensor faults act (M13).** `Sensor.delay`
+(seconds, rounded to whole sample periods) releases each `value` that many samples late,
+stamped with the time it was taken (`sensor.t`); the queue starts full of the first measurement
+(the sensor was running before the run, with the state at rest), because a NaN start broke the
+template's EKF in the first suite run. Camera images are not delayed (only `value`). `Entity.
+input_delay` (whole ticks) is applied by the scheduler, which hands each entity its delayed and
+faulted input for `advance` and restores the commanded one after, so controllers always see what
+they commanded. `dropout` / `gps_outage` mean no new measurement (the reading and `updated()`
+stay as they were, so estimators coast); `freeze` keeps sending the last good value; `bias` and
+`noise` change fresh readings. Scenes with no delays and no faults take the old code path.
+
+**D-152 — The performance gate calibrates for machine load (M13, MO-02).** `nf_bench.py
+--json / --baseline / --tolerance / --repeat` saves and compares NF measurements, exits 1 on a
+missed target or a drop beyond the tolerance (default 15 %); with neither flag it now also exits
+1 on a missed target. Found while testing it: two busy browser tabs on this two-performance-core
+Mac moved the sim to efficiency cores and cost 25-35 % (NF-03 fell from 12.8x to 8.7-9.8x on an
+unchanged tree). So each run also times a fixed pure-Python reference workload before and after
+the checks, and speed checks (NF-02, NF-03, NF-05) expect the baseline scaled by the machine's
+current speed; memory and determinism are not scaled. Under that load, three unchanged runs
+showed no relative regression (speed 0.69-0.78), but absolute NF-03 still missed 10x and a
+planted ~30 % slowdown showed only -10 % against the scaled baseline, so the acceptance run
+(planted slowdown fails, three clean runs pass) is left for a quiet machine. CI doesn't run it.
+
+**D-153 — The Faults & Variations panel (M13, ease of use).** A right-column dock, tabbed with
+the Workspace. The sim process sends, with READY, what the scene offers (entities, sensors and
+their numeric parameters, the fault kinds and options) and what the scene file declares; the
+panel shows the file's entries greyed and read-only, and the user adds entries through dialogs
+that only list real targets (GPS outage offers GPS sensors, rotor loss quadrotors) with a line
+of help per fault. Apply (or the palette's Add Fault / Add Variation / New Random Seed) reloads the
+scene with the entries over a new `VARIATIONS` IPC command; a bad entry comes back as an inline
+error and the scene loads without it. "This run" shows each run's draws and fault windows. The
+entries are saved in the project (`project.json`, key `variations`, kept by IO-04's unknown-key
+rule), sent to every new sim process, and app runs store their draws in the log metadata. The
+toolbar is icon-only except Apply so the dock fits the 200 px column (§7.2.1 share unchanged).

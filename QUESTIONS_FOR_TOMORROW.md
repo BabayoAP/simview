@@ -1,43 +1,51 @@
-# Questions for tomorrow (2026-12-02)
+# Questions for tomorrow (2026-12-02, round 2)
 
-From the overnight session on 2026-12-01. The previous round (2026-11-23, 15 questions) was
-answered in D-137; it is in git history.
+From the session on 2026-12-01. The first round's answers (all defaults) are D-148.
 
-**State:** M1–M12 are all merged into `main` and CI is green on every OS. The last open item,
-the Mac NF-02/NF-03 rerun, is done: every NF target passes on the reference Mac (NF-02 39.0x,
-NF-03 11.9x, NF-05 1.06 s, NF-07 839 MB over a full 10-minute run). Tonight's changes are on branch
-`m12-followups` (pushed, not merged): the benchmark results, a test that failed without the `rl`
-extra, a git hygiene fix in run manifests (D-147), the PRD 1.6 draft and backlog B-12–B-16.
-678 tests pass, lint clean, no known vulnerable dependencies.
+**State:** PR #7 (M12 follow-ups) merged. **M13 (randomization + faults) is built** on
+`m13-randomization-faults` (PR #8), awaiting your approval: domain randomization and fault
+injection from scene files, suites, the command line, and a new *Faults & Variations* panel;
+the UC-2 "GPS outage 10 s" example and a `faults.toml` suite (20/20 pass); the performance gate.
+713 tests + 19 GL tests pass, lint clean. Details: `docs/PROGRESS.md` (M13 section).
 
 Short answers are fine. Each has a default that will be used if you say "defaults".
 
-## Product scope
+## M13 review
 
-1. **What gets built after M12?** Nothing is approved to build next. *Default: M13 = SR-01 + SR-02
-   (domain randomization, fault injection). They make the M12 suites much stronger (GPS outage,
-   rotor loss in the hero suite) with no new dependencies.* Other candidates: ST-04/ST-05
-   (coverage map, falsification), PE-01–PE-03 (policy evaluation), RP-03/RP-04 (bundles, review
-   notes), or the 1.6 draft items below.
-2. **PRD 1.6 draft, §5.18 Operations, missions and CI (MO-01–MO-06): approve as written?** All
-   `[v1]`, no new dependencies: Markdown CI summaries + example workflow (MO-01), a performance
-   regression gate for `nf_bench.py` (MO-02), `simview runs prune` (MO-03), a quadrotor battery
-   model (MO-04), dragging route waypoints in the viewport (MO-05), UC-2 mission metrics (MO-06).
-   *Default: approve, keep out of MVP; build MO-02 alongside the next milestone since NF-03 has only
-   ~19% headroom.*
-3. **Backlog B-12–B-16** (MCAP/Rerun export, keyboard teleop, shareable web replay, notebook
-   viewer, imitation learning): promote any? B-12 and B-15 need an optional extra (a new
-   dependency). *Default: none yet; B-14 (web replay) is the best portfolio candidate.*
+1. **Approve M13?** Worth 5 minutes in the app: open the Drone Delivery template, open the
+   *Faults & Variations* tab (right column, next to Workspace), add a GPS outage and a mass
+   variation, press Apply, run, and plot `fault.gps_outage_d0_gps` with `d0_err`.
+   *Default: approve and merge PR #8.*
+2. **MO-02's live check needs a quiet Mac.** Two browser tabs were pinning both performance
+   cores all session (NF-03 read 8.7–9.8x on an unchanged tree, 11.9–12.8x when quiet). Can you
+   close busy apps and run the three commands in PROGRESS (about 5 minutes)? I also need the
+   baseline file committed from a quiet run. *Default: you run it, or I run it next session if
+   the machine is idle.*
 
-## Technical
+## Direction: toward industry software (PRD 1.7 draft, §5.19)
 
-4. **Untracked `uv.lock`** in the repo root, not in `.gitignore`. *Default: add it to `.gitignore`;
-   CI and the README install with pip, so a lock file only one tool reads would drift.*
-5. **NF targets are judged on the reference Mac only;** the Windows box (NF-02 9.5x, NF-03 3.8x)
-   is informational. *Default: yes.*
-6. **If a later milestone drops NF-03 below 10x** (more drones, more logged channels), block the
-   milestone or document the gap? *Default: block, fix in the same milestone.*
+3. **Approve the 1.7 draft (IR-01–IR-10)?** Installers, autosave and recovery, a requirements /
+   verification matrix, a no-code scene builder, plot measurement tools, named configurations,
+   a background job manager, unit-aware plots, in-app help + guided first run, an API
+   stability policy. *Default: approve, all `[v1]`.*
+4. **What should M14 be?** My pick, for the "ease of use" goal:
+   **M14 = IR-02 (autosave) + IR-05 (plot measurements) + IR-07 (job manager) + IR-09 (help
+   and guided first run)**: what a new user feels in the first hour, all with no new
+   dependencies. Then **M15 = IR-04 scene builder + IR-06 configurations**, then IR-03, IR-01.
+   *Default: that order.*
+5. **Existing `[v1]` items that also make it easier to use** and could join M14: SC-06 editor
+   autocomplete (Jedi), SC-07 debugger, DA-08 compare runs on one plot, BD-10 export a diagram to
+   Python. *Default: add DA-08 to M14 (small, fits IR-05); the rest later.*
+6. **Installers (IR-01)** need a packaging tool as a dev dependency (Briefcase or PyInstaller)
+   and, for unsigned-warning-free installs, an Apple Developer account ($99/yr) and a Windows
+   code-signing certificate. *Default: PyInstaller, unsigned builds first; signing when you
+   decide on the accounts.*
+7. **Who is the target user now?** The PRD's personas are individual engineers and
+   researchers. "Industry software" suggests teams and companies (procurement, IT, training).
+   *Default: keep the personas, add a "small engineering team" persona in 1.7, and leave
+   NG5 (no cloud/accounts) as is; the self-hosted team server stays parked (B-21).*
 
-## Process
+## Backlog
 
-7. **Merging `m12-followups`:** *Default: I open a PR to `main` and you merge it, as with #1–#6.*
+8. **FMI/FMU (B-17)** is the most common way industry tools exchange models. It needs `fmpy`
+   as an optional extra. Promote it to v1? *Default: yes as a `[v1]` optional extra after M15.*

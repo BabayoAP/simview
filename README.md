@@ -17,8 +17,9 @@ traffic.*
 
 > Status: M1–M11 are on `main` (physics and robots, viewport, plots and timeline, run
 > investigation, console, block editor, sensors and the aero/vehicle toolboxes, Monte Carlo and
-> RL, polish and the hero demo, the camera-only vision world model). M12 (scenario tests and
-> reproducibility) is built and awaiting review. See [docs/PRD.md](docs/PRD.md) for the
+> RL, polish and the hero demo, the camera-only vision world model, scenario tests and
+> reproducibility). M13 (domain randomization and fault injection) is built and awaiting
+> review. See [docs/PRD.md](docs/PRD.md) for the
 > milestone plan, [docs/PROGRESS.md](docs/PROGRESS.md) for where things stand, and
 > [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how the code fits together.
 
@@ -95,6 +96,28 @@ new failures and metric drifts.
 .venv/bin/simview test suite.toml --save-baseline base.json                      # record
 .venv/bin/simview test suite.toml --baseline base.json                           # regression gate
 ```
+
+## Faults and randomization
+
+Check that a design survives the real world: vary masses, sensor noise and delays, friction or
+camera intrinsics from run to run, and inject faults (GPS outage, sensor dropout, frozen
+reading, bias step, noise burst, stuck actuator, rotor loss, command delay). Each run draws its
+own values and fault times from its seed, so it repeats exactly, and every fault is logged as a
+`fault.<name>` signal you can plot or test against.
+
+- **In the app:** the *Faults & Variations* panel (or *Add Fault…* in the command palette)
+  offers only targets the scene has; *Apply* reloads the scene, *New seed* draws another world.
+- **From the command line:**
+
+  ```bash
+  .venv/bin/simview run src/simview/templates/drone_delivery/scene.py --headless --duration 30 \
+      --fault 'gps_outage d0.gps start=8 duration=10' \
+      --randomize 'd*.mass=scale uniform(0.9, 1.1)'
+  .venv/bin/simview test src/simview/templates/drone_delivery/faults.toml   # outage, weak rotor, spread
+  ```
+
+- **In a scene file:** `scene.fault("rotor_loss", "d1", start="uniform(5, 20)", fraction=0.6)`
+  and `scene.randomize({"d*.imu.delay": "choice(0, 0.005, 0.01)"})`.
 
 ## Robots
 

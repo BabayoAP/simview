@@ -39,6 +39,15 @@ housekeeping, a quadrotor battery and energy model, route editing in the viewpor
 metrics block for UC-2. Five less certain ideas went to [BACKLOG.md](BACKLOG.md) (B-12–B-16). The
 owner's answers are D-148: all defaults, and M13 (SR-01, SR-02, MO-02) is next.
 
+**Proposed for 1.7 (2026-12-01, draft, NOT approved; nothing here is built):** the owner wants
+SimView to grow toward industry software in the class of MATLAB/Simulink, Onshape and AutoCAD,
+with more focus on functionality and ease of use (D-148). New §5.19 *Industry readiness* (IR,
+ten `[v1]` items): installers, autosave and recovery, a requirements/verification matrix, a
+no-code scene builder, plot measurement tools, named configurations, a background job manager,
+unit-aware plots, in-app help and a guided first run, and an API stability policy. All stay inside
+the non-goals (no cloud or accounts, no embedded code generation). Less certain ideas (FMI/FMU,
+CAD import, Simulink import, localization, a shared team server) are B-17–B-21 in BACKLOG.md.
+
 ---
 
 ## 0. Instructions for Claude Code (read first)
@@ -505,6 +514,27 @@ All items reuse existing pieces and add no dependencies.
 | MO-05 | Route editing in the viewport: a drone's or vehicle's route waypoints are shown as handles; dragging one with the gizmo (VP-07) updates the route, with undo, and saves into the scene's parameters, so the next run (and its manifest, RP-01) uses it. | Moving a UC-2 waypoint 10 m changes that drone's logged path on the next run; undo restores it; the change appears in the run manifest's params. | v1 |
 | MO-06 | Mission metrics for UC-2: per drone and per fleet, delivery time, distance flown, energy used, route deviation (RMS and max) and minimum separation between drones, logged at the end of a run and usable as ST criteria and Monte Carlo outputs (DA-06). | On the hero template the metrics match values computed by hand from the log within 1e-9; the 50-trial Monte Carlo shows an energy histogram next to delivery time. | v1 |
 
+### 5.19 Industry readiness (IR) — 1.7 draft, not approved
+
+*Proposed 2026-12-01.* Engineers who pick MATLAB/Simulink, Onshape or AutoCAD expect more than
+features: it installs without a terminal, never loses work, shows how requirements are verified,
+lets them build models without code, measures plots directly, and keeps its API stable between
+releases. SimView has most of the engine; these items close the gap in how it is used. They
+reuse the block editor, suites (ST), runs (RI) and projects (IO-04), and none needs the cloud.
+
+| ID | Requirement | Acceptance | Tag |
+|---|---|---|---|
+| IR-01 | Installers: a double-click installer per OS (macOS `.dmg`, Windows `.msi`/`.exe`, Linux AppImage) bundling Python and every core dependency, with the templates, opening to the start screen. Built in CI from a tag; signing when the owner has certificates. | On a clean VM of each OS with no Python, the installer opens the app and the UC-2 template runs; uninstall leaves no files outside the user's projects. | v1 |
+| IR-02 | Autosave and recovery: open scripts, diagrams and the project are saved to a recovery folder every 60 s and on crash; the next start offers to restore them, showing what changed. | Killing the app mid-edit (kill -9) and restarting restores the unsaved script and diagram edits; declining restores nothing and clears the recovery copy. | v1 |
+| IR-03 | Requirements and verification matrix: a project's requirements table (ID, text, owner, linked suite criteria) shown in a panel with each requirement's status from the last suite run (verified, failed, not tested), each linked to its evidence runs; exports to HTML and CSV. | In UC-2, three requirements linked to `checks.toml` criteria show verified; breaking one criterion shows that requirement failed with a link that opens the failing run at its evidence window. | v1 |
+| IR-04 | Scene builder: add entities from the toolbox catalog, attach sensors, set parameters, add faults and variations, and connect a controller or diagram from the GUI; it writes a readable `scene.py` (additions in a marked region, hand edits elsewhere kept). | A user builds a two-drone delivery scene with GPS and IMU without typing code; the file runs headless and re-opens in the builder with the same content; a hand-written function elsewhere in the file survives. | v1 |
+| IR-05 | Plot measurement tools: two vertical cursors with Δt and Δy readouts, min / max / mean / RMS over the window between them, pinned data tips, and text annotations saved with the run (shown again when it is reopened). | On a step response the cursors read rise time within one sample of DA-05's `step_info`; annotations survive closing and reopening the run. | v1 |
+| IR-06 | Named configurations: sets of parameter values (e.g. "heavy payload", "winter") stored in the project, chosen from a toolbar menu, compared side by side, and usable in suites (`config = "winter"`) and sweeps. | Switching configuration changes the next run's parameters and is recorded in its manifest (RP-01); a suite run per configuration reports each separately. | v1 |
+| IR-07 | Job manager: sweeps, suites, evaluations and long headless runs run in the background with a queue view (progress, ETA, cancel, re-run); finished jobs notify and open their results; an interrupted sweep resumes from the trials already done. | Cancelling a 200-trial sweep stops within 2 s; restarting the app after a kill offers to resume it and finishes without repeating completed trials. | v1 |
+| IR-08 | Unit-aware plots: signals carry units (already logged, DS-09); plots convert between compatible units (m, ft, km; m/s, km/h, kn; rad, deg) and refuse to put incompatible units on one axis unless asked. | Switching a plot from m to ft rescales the trace and axis labels exactly; dragging a velocity onto a position axis offers a second axis instead. | v1 |
+| IR-09 | Help where you are: F1 opens the documentation page for the focused panel or selected block, every toolbar action has a tooltip with its shortcut, and a guided first run (open template → run → plot → add a fault → compare) that can be skipped. | Every panel and block type has a help page that F1 reaches (tested by walking all of them); the guided run completes on the UC-2 template. | v1 |
+| IR-10 | API stability: the public API (`simview.__all__`, scene and entity methods, CLI flags, file formats) is listed in a checked-in snapshot; releases follow semantic versioning; anything removed first warns for one minor release. | A test fails when the public API changes without updating the snapshot; a deprecated call warns once with its replacement. | v1 |
+
 Experimental ideas that are not yet requirements (ROS 2 and autopilot bridges, cloud batch runs,
 VLA benchmarks, fleet operations, and more) are parked in [BACKLOG.md](BACKLOG.md).
 
@@ -872,7 +902,7 @@ simview/
 
 ## 10. MVP definition and milestone plan (12 weeks)
 
-**MVP cut:** every requirement tagged `[MVP]` above. M1–M10 are the original 12-week plan; M11 (PRD 1.4) follows M10. M12 (PRD 1.5) follows M11 and builds `[v1]` items the owner chose to bring forward (D-137).
+**MVP cut:** every requirement tagged `[MVP]` above. M1–M10 are the original 12-week plan; M11 (PRD 1.4) follows M10. M12 (PRD 1.5) follows M11 and builds `[v1]` items the owner chose to bring forward (D-137); M13 (PRD 1.6) does the same for SR-01, SR-02 and MO-02 (D-148).
 
 **Hero demo (the portfolio centerpiece): UC-2, Drone Delivery.** A single screen shows:
 - the 3D fleet flying its routes with trails, the wind, and each EKF's covariance ellipsoid,
@@ -904,6 +934,7 @@ Stop for review after each one.
 | 12 | **M10: Polish + hero demo** | Performance pass against NF-01–NF-07, the 4 templates, README with GIFs, a hero demo recording, and `docs/ARCHITECTURE.md`. | NF-01–NF-09, TB-01, TB-02, DS-11 | All MVP requirement IDs pass, all NF targets are met or the gaps are documented, a design QA pass is done (screenshots of every panel in both themes checked against §7), and the demo video is recorded. |
 | 13–14 | **M11: Vision world model** (PRD 1.4) | Camera rigs, frame streams, recorded datasets (import and export), perception pipeline, back-projection, occupancy grid, BEV map, voxel / camera / BEV views, logging and replay of perceived worlds, accuracy metrics, `vision_drive` template. | VW-01–VW-11 | In `vision_drive`, the camera-only ego stops or steers clear of every obstacle in 20 of 20 seeded runs with no lidar and no ground-truth reads. Occupancy IoU ≥ 0.7 against ground truth for static obstacles within 20 m at 0.2 m voxels. A run exported as a dataset and replayed offline gives a byte-identical grid. 50k voxels render at ≥30 FPS. `vision_drive` runs headless at ≥1× real time on the reference hardware. All earlier tests still pass. |
 | 15–16 | **M12: Scenario tests + reproducibility** (PRD 1.5) | Test scenarios in Python or TOML with pass/fail criteria, suites and `simview test` with JUnit XML and HTML reports, baselines and a regression gate, run manifests, `simview reproduce`. | ST-01–ST-03, RP-01, RP-02 | The ST and RP acceptance criteria in §5.13 and §5.17 pass. A seeded suite with one planted failure exits 1 and names it in JUnit, the same both times. A PID gain change that worsens settling time >10% is flagged as a regression. `simview reproduce` returns identical for every template on the same machine. The hero demo's checks run as a suite. All earlier tests still pass. |
+| 17–18 | **M13: Randomization + faults** (PRD 1.6) | Domain randomization (`scene.randomize`, suites, CLI, sweeps, RL resets), fault injection (sensor dropout, GPS outage, frozen reading, bias, noise burst, stuck actuator, rotor loss, command delay), sensor and actuator delay, the Faults & Variations panel, the UC-2 "GPS outage 10 s" example and `faults.toml`, the performance regression gate. | SR-01, SR-02, MO-02 | The SR-01/SR-02 acceptance criteria in §5.14 pass, and every fault and variation can be set up without writing Python (suite TOML, CLI, GUI). The UC-2 template ships the GPS outage example. All earlier tests still pass. |
 
 ---
 
