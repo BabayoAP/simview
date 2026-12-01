@@ -10,6 +10,7 @@ noise of the others (D-091).
 from __future__ import annotations
 
 import zlib
+from collections import deque
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, ClassVar
 
@@ -37,7 +38,9 @@ class Sensor:
     """Subclasses set `fields` (logged scalars, in `value`) and implement `measure`.
 
     `pos` and `rpy` mount the sensor in its entity's frame (metres, radians). The sensor's
-    own frame is x forward, y left, z up.
+    own frame is x forward, y left, z up. `delay` (seconds, rounded to whole sample periods)
+    holds each measurement back before it is released, stamped with the time it was taken
+    (SR-01, D-151); it delays `value`, not a camera's images.
     """
 
     fields: ClassVar[tuple[str, ...]] = ()
@@ -59,8 +62,12 @@ class Sensor:
         if not self.name.isidentifier():
             raise ValueError(f"sensor name {self.name!r} must be a Python identifier")
         self.mount = np.eye(4)
-        self.mount[:3, :3] = rpy_matrix(rpy)
+        self._mount_rpy = np.asarray(rpy, dtype=np.float64).copy()
+        self.mount[:3, :3] = rpy_matrix(self._mount_rpy)
         self.mount[:3, 3] = np.asarray(pos, dtype=np.float64)
+        self.delay = 0.0
+        self._pending: deque[tuple[float, np.ndarray]] = deque()
+        self._delay_n = 0
         self.entity: Entity | None = None
         self.value = np.full(len(self.fields), np.nan)
         self.t = float("nan")  # time of the last sample
@@ -72,6 +79,25 @@ class Sensor:
         if name in fields:
             return float(self.__dict__["value"][fields.index(name)])
         raise AttributeError(f"{type(self).__name__} has no attribute {name!r}")
+
+    @property
+    def mount_pos(self) -> np.ndarray:
+        """Mount position in the entity frame (m); settable, e.g. by SR-01 mount jitter."""
+        return self.mount[:3, 3].copy()
+
+    @mount_pos.setter
+    def mount_pos(self, pos: Sequence[float]) -> None:
+        self.mount[:3, 3] = np.asarray(pos, dtype=np.float64)
+
+    @property
+    def mount_rpy(self) -> np.ndarray:
+        """Mount roll, pitch, yaw in the entity frame (rad); settable."""
+        return self._mount_rpy.copy()
+
+    @mount_rpy.setter
+    def mount_rpy(self, rpy: Sequence[float]) -> None:
+        self._mount_rpy = np.asarray(rpy, dtype=np.float64).copy()
+        self.mount[:3, :3] = rpy_matrix(self._mount_rpy)
 
     def pose(self) -> np.ndarray:
         """The sensor's 4x4 world pose: its entity's pose times the mount."""
@@ -88,10 +114,25 @@ class Sensor:
         self.rng = np.random.Generator(np.random.PCG64([sim.scene.seed, key]))
         self.value = np.full(len(self.fields), np.nan)
         self.t, self.tick = float("nan"), -1
+        if self.delay < 0:
+            raise ValueError(f"{self.entity.name}.{self.name}: delay must be >= 0")
+        self._delay_n = round(self.delay * self.rate)
+        self._pending = deque()
 
     def sample(self, sim: Sim) -> None:
-        self.t, self.tick = sim.t, sim.tick
+        if not self._delay_n:
+            self.t, self.tick = sim.t, sim.tick
+            self.measure(sim)
+            return
         self.measure(sim)
+        if not self._pending:
+            # The sensor was already running before the run started (the state was at rest at
+            # its start value), so the queue starts full of the first measurement (D-151).
+            for k in range(self._delay_n, 0, -1):
+                self._pending.append((sim.t - k / self.rate, self.value.copy()))
+        self._pending.append((sim.t, self.value.copy()))
+        t, self.value = self._pending.popleft()
+        self.t, self.tick = t, sim.tick  # fresh at release, stamped when it was taken
 
     def measure(self, sim: Sim) -> None:
         raise NotImplementedError

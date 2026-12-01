@@ -41,59 +41,8 @@ RESULTS_NAME = "results.parquet"
 MANIFEST_NAME = "manifest.json"
 
 
-# -- parameter distributions -----------------------------------------------------------------
-@dataclass(frozen=True)
-class Uniform:
-    """Uniform on [lo, hi)."""
-
-    lo: float
-    hi: float
-
-    def __post_init__(self) -> None:
-        if not self.hi > self.lo:
-            raise ValueError(f"Uniform needs hi > lo, got {self.lo}, {self.hi}")
-
-    def sample(self, rng: np.random.Generator) -> float:
-        return float(rng.uniform(self.lo, self.hi))
-
-
-@dataclass(frozen=True)
-class Normal:
-    """Gaussian with this mean and standard deviation, optionally clipped to [lo, hi] (for
-    quantities that can't go negative, like a noise level)."""
-
-    mean: float
-    std: float
-    lo: float | None = None
-    hi: float | None = None
-
-    def __post_init__(self) -> None:
-        if self.std < 0:
-            raise ValueError(f"Normal needs std >= 0, got {self.std}")
-
-    def sample(self, rng: np.random.Generator) -> float:
-        v = float(rng.normal(self.mean, self.std))
-        lo = -np.inf if self.lo is None else self.lo
-        hi = np.inf if self.hi is None else self.hi
-        return float(np.clip(v, lo, hi))
-
-
-@dataclass(frozen=True)
-class Choice:
-    """One of these values, equally likely."""
-
-    values: tuple[float, ...]
-
-    def __init__(self, values: Sequence[float]) -> None:
-        if not len(values):
-            raise ValueError("Choice needs at least one value")
-        object.__setattr__(self, "values", tuple(float(v) for v in values))
-
-    def sample(self, rng: np.random.Generator) -> float:
-        return self.values[int(rng.integers(len(self.values)))]
-
-
-Distribution = Uniform | Normal | Choice
+# Distributions live in core (SR-01 samples them at run start); re-exported here.
+from simview.core.distributions import Choice, Distribution, Normal, Uniform  # noqa: E402, F401
 
 
 # -- trial plan ------------------------------------------------------------------------------
@@ -138,6 +87,7 @@ class TrialSpec:
     keep_log: bool
     metrics: list[str] | None  # None: all the scene declares
     extra: dict[str, Callable[[Any], float]]  # picklable callables from the caller
+    variations: dict[str, Any] | None = None  # SR-01/02 as data, added after the scene loads
 
 
 def _remove(path: Path) -> None:
@@ -160,7 +110,9 @@ def run_trial(spec: TrialSpec) -> dict[str, Any]:
     start = time.perf_counter()
     log = Path(spec.log)
     try:
-        scene = load_scene(spec.scene, params=spec.params, seed=spec.seed)
+        scene = load_scene(
+            spec.scene, params=spec.params, seed=spec.seed, variations=spec.variations
+        )
         result = run(scene, spec.duration, out=log)
         names = list(scene.metrics) if spec.metrics is None else spec.metrics
         values: dict[str, float] = {}
@@ -276,6 +228,7 @@ def sweep(
     keep_logs: bool = False,
     out: str | Path | None = None,
     on_trial: Callable[[int, int, dict[str, Any]], None] | None = None,
+    variations: Mapping[str, Any] | None = None,
 ) -> SweepResults:
     """Run `scene` (a scene file) once per trial and return the results table (SE-08).
 
@@ -286,7 +239,9 @@ def sweep(
     processes (default: CPU count, at most the number of trials); 0 runs in this process.
     `keep_logs` keeps each trial's full Parquet log next to the results. `on_trial(done,
     total, row)` is called as each trial finishes. Results go to `out` (default
-    `runs/sweep-<time>/`) as `results.parquet`."""
+    `runs/sweep-<time>/`) as `results.parquet`. `variations`: randomizations and faults as
+    data, `{"randomize": {...}, "faults": [...]}`, added to every trial's scene (SR-01/02);
+    each trial draws its own from its seed."""
     path = Path(scene).resolve()
     if not path.is_file():
         raise FileNotFoundError(f"no scene file {path}")
@@ -314,6 +269,7 @@ def sweep(
             keep_log=keep_logs,
             metrics=names,
             extra=extra,
+            variations=dict(variations) if variations else None,
         )
         for i, values in enumerate(plan)
     ]

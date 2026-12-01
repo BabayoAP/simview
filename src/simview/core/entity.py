@@ -79,6 +79,9 @@ class Entity:
         self.x0 = x0
         self.x = x0.copy()
         self.u = np.zeros(0)
+        # SR-01: seconds between a controller's command and the entity acting on it (whole
+        # ticks); applied by the scheduler, randomizable like any parameter (D-151).
+        self.input_delay = 0.0
         self.sensors = Sensors()
         self.scene: Scene | None = None  # set by `scene.add_entity`
 

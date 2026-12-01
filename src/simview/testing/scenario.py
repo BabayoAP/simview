@@ -34,6 +34,13 @@ A suite is a TOML file (stdlib `tomllib`) or a Python file defining `suite = Tes
     gps_noise = { normal = [0.8, 0.2], lo = 0.0 }
     [scenario.grid]
     cruise_speed = [5.0, 7.0]         # or { linspace = [5.0, 7.0, 3] }
+    [scenario.randomize]              # SR-01: drawn per run from its seed
+    "d*.mass" = { scale = "uniform(0.9, 1.1)" }
+    [[scenario.fault]]                # SR-02: logged as fault.<name>
+    kind = "gps_outage"
+    target = "d0.gps"
+    start = { uniform = [5, 20] }
+    duration = 10
 """
 
 from __future__ import annotations
@@ -165,6 +172,13 @@ class TestScenario:
     metrics: Sequence[str] | None = None  # None: every metric the scene declares
     tolerance: float | Mapping[str, float] = 0.1  # relative metric drift vs a baseline (ST-03)
     atol: float = 1e-9
+    randomize: Mapping[str, Any] = field(default_factory=dict)  # SR-01, as in scene.randomize
+    faults: Sequence[Mapping[str, Any]] = ()  # SR-02, tables as in scene.add_variations
+
+    def variations(self) -> dict[str, Any] | None:
+        if not self.randomize and not self.faults:
+            return None
+        return {"randomize": dict(self.randomize), "faults": [dict(f) for f in self.faults]}
 
     def __post_init__(self) -> None:
         if not self.name or "/" in self.name:
@@ -180,6 +194,22 @@ class TestScenario:
         if len(set(names)) != len(names):
             raise SuiteError(f"scenario {self.name!r}: criterion names must be unique")
         self.scene = Path(self.scene)
+        # SR-01/02: check the syntax now; targets are checked when each trial loads the scene.
+        from simview.core.variation import (
+            VariationError,
+            fault_from_data,
+            randomization_from_data,
+        )
+
+        try:
+            for path, value in self.randomize.items():
+                randomization_from_data(str(path), value)
+            for i, f in enumerate(self.faults):
+                if not isinstance(f, Mapping):
+                    raise VariationError(f"fault {i + 1}: a table with kind, target, start, ...")
+                fault_from_data(f, f"fault {i + 1}")
+        except VariationError as exc:
+            raise SuiteError(f"scenario {self.name!r}: {exc}") from None
 
     def tolerance_for(self, metric: str) -> float:
         if isinstance(self.tolerance, Mapping):
@@ -255,6 +285,8 @@ _SCENARIO_KEYS = {
     "metrics",
     "tolerance",
     "atol",
+    "randomize",
+    "fault",
 }
 
 
@@ -293,6 +325,8 @@ def _scenario_from_toml(raw: Mapping[str, Any], base: Path, file: Path, k: int) 
             metrics=list(raw["metrics"]) if "metrics" in raw else None,
             tolerance=raw.get("tolerance", 0.1),
             atol=float(raw.get("atol", 1e-9)),
+            randomize=dict(raw.get("randomize", {})),
+            faults=[dict(f) for f in raw.get("fault", [])],
         )
     except SuiteError as exc:
         raise SuiteError(f"{file.name}: {exc}") from None

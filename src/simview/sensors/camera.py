@@ -44,12 +44,8 @@ class Camera(Sensor):
             raise ValueError("camera needs a positive size and 0 < fov < 180°")
         self.width, self.height = int(width), int(height)
         self.max_range = float(max_range)
-        self.focal = (self.width / 2) / np.tan(fov / 2)  # pixels
-        u = np.arange(self.width) + 0.5 - self.width / 2
-        v = np.arange(self.height) + 0.5 - self.height / 2
-        vv, uu = np.meshgrid(v, u, indexing="ij")
-        rays = np.stack([np.full_like(uu, self.focal), -uu, -vv], axis=-1).reshape(-1, 3)
-        self.directions = rays / np.linalg.norm(rays, axis=1, keepdims=True)
+        self.focal = (self.width / 2) / np.tan(fov / 2)  # pixels; SR-01 may randomize it
+        self._rays()
         self.image = np.zeros((self.height, self.width, 3), dtype=np.uint8)
         self.depth = np.full((self.height, self.width), np.inf)
 
@@ -60,8 +56,20 @@ class Camera(Sensor):
             [[self.focal, 0, self.width / 2], [0, self.focal, self.height / 2], [0, 0, 1.0]]
         )
 
+    def _rays(self) -> None:
+        u = np.arange(self.width) + 0.5 - self.width / 2
+        v = np.arange(self.height) + 0.5 - self.height / 2
+        vv, uu = np.meshgrid(v, u, indexing="ij")
+        rays = np.stack([np.full_like(uu, self.focal), -uu, -vv], axis=-1).reshape(-1, 3)
+        self.directions = rays / np.linalg.norm(rays, axis=1, keepdims=True)
+        self._ray_focal = self.focal
+
     def reset(self, sim: Sim) -> None:
         super().reset(sim)
+        if self.focal != self._ray_focal:  # intrinsics changed (SR-01): rebuild the rays
+            if self.focal <= 0:
+                raise ValueError(f"{self.name}: focal length must be positive")
+            self._rays()
         self.image = np.zeros_like(self.image)
         self.depth = np.full_like(self.depth, np.inf)
 

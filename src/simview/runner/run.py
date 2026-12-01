@@ -74,11 +74,17 @@ def signal_units(scene: Scene) -> dict[str, str]:
 
 
 def run_metadata(
-    scene: Scene, duration: float, source: str, params: dict[str, Any] | None = None
+    scene: Scene,
+    duration: float,
+    source: str,
+    params: dict[str, Any] | None = None,
+    variations: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """The run's metadata stored in its Parquet log. Only what the run itself determines, so
-    the same seed gives a byte-identical file (NF-06); context goes in `write_context`."""
-    return {
+    the same seed gives a byte-identical file (NF-06); context goes in `write_context`.
+    `variations`: the run's SR-01 draws and SR-02 fault windows (only when the scene has some,
+    so other logs don't change)."""
+    meta = {
         "dt": scene.dt,
         "seed": scene.seed,
         "duration": duration,
@@ -88,6 +94,9 @@ def run_metadata(
         "units": signal_units(scene),
         "to_workspace": {k: v for d in scene.diagrams.values() for k, v in d.to_workspace.items()},
     }
+    if variations:
+        meta["variations"] = variations
+    return meta
 
 
 def write_context(
@@ -150,7 +159,8 @@ def run(
     finally:  # a failed run still finishes its pipelines' files (e.g. a Record's index)
         sim.close()
     path = Path(out) if out is not None else default_log_path(scene.seed)
-    log.write(path, run_metadata(scene, duration, source="sim", params=start_params))
+    drawn = sim.variations.record() if sim.variations is not None else None
+    log.write(path, run_metadata(scene, duration, "sim", start_params, drawn))
     if scene.pipelines:
         from simview.perception.runlog import write_snapshots
 
