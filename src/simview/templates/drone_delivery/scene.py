@@ -8,6 +8,9 @@ Drone d0 is flown by the block diagram `d0_loop.svd` (Diagram tab: IMU + GPS -> 
 follower -> quadrotor, built from `delivery_loop.py`); d1 and d2 by the script below. Both give
 the same flight. Set USE_DIAGRAM = False to fly d0 from the script too.
 
+Robustness (SR-01/02): set `gps_outage_at` to cut d0's GPS for 10 s, or run faults.toml
+(`simview test faults.toml`) for a GPS outage, a weak rotor and randomized drones.
+
 Plots to try: d0_err_x with d0_bound_x (estimation error inside +-3 sigma), d0_dev (route
 deviation), wind_speed, and d0_delivered (the drop-off time once it's made). The viewport
 shows the routes, every drone's trail, and each estimate's 3-sigma covariance ellipsoid.
@@ -37,6 +40,7 @@ scene.params.imu_noise = 0.05  # m/s^2, accelerometer noise per sample
 scene.params.gust = 1.5  # m/s, gust strength (1 sigma per axis)
 scene.params.cruise_speed = 6.0  # m/s
 scene.params.cruise_alt = 15.0  # m
+scene.params.gps_outage_at = 0.0  # s; > 0 cuts d0's GPS for 10 s from then (SR-02 example)
 p = scene.params
 
 # -- the world ---------------------------------------------------------------------------------
@@ -142,6 +146,12 @@ def show(t: float, state: sv.Scene, ctx: Context) -> None:
     w = wind.velocity()
     ctx.draw.arrow((0.0, 0.0, 20.0), (w[0], w[1], 20.0 + w[2]), color="accent")
 
+
+# -- fault injection example (SR-02): d0 loses GPS for 10 s and flies on its IMU alone ------------
+# Set gps_outage_at (e.g. 8) in the Parameters panel or a suite; the run logs fault.gps_outage.
+# faults.toml checks d0 still delivers and how far its estimate drifts.
+if p.gps_outage_at > 0:
+    scene.fault("gps_outage", "d0.gps", start=p.gps_outage_at, duration=10.0, name="gps_outage")
 
 # -- logged channels -----------------------------------------------------------------------------
 for _d in drones:
