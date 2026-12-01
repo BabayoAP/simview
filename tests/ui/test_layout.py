@@ -16,6 +16,7 @@ def test_default_panel_areas(qapp, settings):
         "signals": A.LeftDockWidgetArea,
         "inspector": A.RightDockWidgetArea,
         "workspace": A.RightDockWidgetArea,
+        "robustness": A.RightDockWidgetArea,
         "timeline": A.BottomDockWidgetArea,
         "plots": A.BottomDockWidgetArea,
         "console": A.BottomDockWidgetArea,
@@ -61,7 +62,7 @@ def test_every_panel_has_empty_state(qapp, settings):
         assert states, widget
         for s in states:
             assert s.hint.text() and s.button.text()
-    assert len(DOCKS) == 11  # + Runs (M5b), Training (M9), Cameras and BEV Map (M11)
+    assert len(DOCKS) == 12  # + Runs (M5b), Training (M9), Cameras and BEV (M11), Faults (M13)
 
 
 def test_layout_persists_per_project(qapp, settings):
