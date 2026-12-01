@@ -1328,3 +1328,13 @@ the criteria language). A consistent filter is outside 4σ on some axis ~0.02% o
 fraction-of-time limit because it needs no new criterion type and still names the failing
 window as evidence. Check: the shipped suite (8 samples, seed 0, incl. the old failing sample 2)
 passes 8/8 and a 32-sample run over the same ranges (seed 7) passes 32/32.
+
+**D-147 — Run manifests read git without side effects (M12 follow-up, security pass 2026-12-01).**
+RP-01's `git_state` runs `git status` in the scene's folder. Plain `git status` may take the index
+lock to refresh stat info (racing a commit the user runs at the same moment) and runs the repo's
+`core.fsmonitor` command if one is configured. It now runs as `git --no-optional-locks -c
+core.fsmonitor=false`, so recording a manifest never writes to the user's repo or runs a hook. The
+scene itself is code and runs anyway (D-136), so this is hygiene, not a trust-boundary change. The
+rest of the M12 pass found nothing: criteria are parsed by regex and evaluated by RI's own
+expression evaluator (no `eval`), the HTML report escapes every user string, and JUnit is written
+with `xml.etree`.

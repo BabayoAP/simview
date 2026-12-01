@@ -115,7 +115,9 @@ def git_state(folder: Path) -> dict[str, Any] | None:
 
     def git(*args: str) -> str:
         out = subprocess.run(
-            ["git", "-C", str(folder), *args],
+            # Read-only: no index lock that could race the user's own git, and no
+            # fsmonitor hook from the repo's config (D-147).
+            ["git", "--no-optional-locks", "-c", "core.fsmonitor=false", "-C", str(folder), *args],
             capture_output=True,
             text=True,
             timeout=_GIT_TIMEOUT,
