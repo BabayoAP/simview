@@ -94,6 +94,15 @@ class Document(QObject):
         self._reset(Diagram.load(path))
         self.changed.emit()
 
+    def restore(self, text: str, path: str | Path | None) -> None:
+        """IR-02: recovered diagram text, shown as unsaved changes to `path`."""
+        root = Diagram.loads(text)
+        root.path = Path(path) if path else None
+        self._reset(root)
+        saved = Diagram.load(path).dumps() if path and Path(path).is_file() else None
+        self._saved = saved if saved is not None else Diagram(UNTITLED).dumps()
+        self.changed.emit()
+
     def save(self, path: str | Path | None = None) -> Path:
         target = Path(path) if path is not None else self.path
         if target is None:

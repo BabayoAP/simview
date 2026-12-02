@@ -62,6 +62,7 @@ class RunsPanel(QWidget):
     finding_clicked = Signal(object)  # Finding
     report_requested = Signal(list)  # [RunInfo]
     compare_requested = Signal(object, object)  # run, baseline
+    overlay_requested = Signal(list)  # [RunInfo]: plot them with the shown run (DA-08)
     import_requested = Signal()
 
     def __init__(self, parent: QWidget | None = None) -> None:
@@ -87,7 +88,11 @@ class RunsPanel(QWidget):
             "compare": _button(
                 self, "git-compare", "Compare the first selected run with the second", "Compare"
             ),
+            "overlay": _button(
+                self, "layers", "Plot the selected runs on the open plots, dashed (DA-08)", "Plot"
+            ),
         }
+        self.buttons["overlay"].clicked.connect(lambda _c=False: self._overlay())
         self.buttons["refresh"].clicked.connect(lambda _c=False: self.refresh(scan_runs=True))
         self.buttons["import"].clicked.connect(lambda _c=False: self.import_requested.emit())
         self.buttons["report"].clicked.connect(lambda _c=False: self._report())
@@ -304,6 +309,13 @@ class RunsPanel(QWidget):
             self.report_requested.emit(runs)
         else:
             self.message.setText("No runs yet: run a simulation and stop it, or import a log.")
+
+    def _overlay(self) -> None:
+        runs = self.selected_runs()
+        if runs:
+            self.overlay_requested.emit(runs)
+        else:
+            self.message.setText("Select one or more runs to plot with the one shown.")
 
     def _compare(self) -> None:
         runs = self.selected_runs()

@@ -119,6 +119,26 @@ own values and fault times from its seed, so it repeats exactly, and every fault
 - **In a scene file:** `scene.fault("rotor_loss", "d1", start="uniform(5, 20)", fraction=0.6)`
   and `scene.randomize({"d*.imu.delay": "choice(0, 0.005, 0.01)"})`.
 
+## Background jobs, measurements and help
+
+- **Jobs panel:** *Sweep…* runs the open scene many times in the background (set a value or a
+  distribution per parameter, no code), *Suite…* runs a test suite; progress, time left,
+  cancel, re-run. If SimView closes unexpectedly, a sweep resumes from the trials it finished.
+  The same from a terminal:
+
+  ```bash
+  .venv/bin/simview sweep src/simview/templates/drone_delivery/scene.py --duration 30 \
+      --trials 200 --param 'gust=uniform(0.5, 3)' --out runs/gusts   # add --resume to continue
+  ```
+
+- **Plots:** the ruler button (or **M**) adds two cursors with Δt, Δy, min, max, mean and RMS;
+  pin data tips and notes, saved with the run; in *Runs*, select earlier runs and press *Plot*
+  to draw them dashed on the same plots.
+- **Never lose work:** scripts and diagrams are autosaved; after a crash SimView offers them
+  back, with what changed.
+- **Help:** **F1** opens the page for the panel or selected block; *Help → Guided Tour* walks
+  through open → run → plot → add a fault → compare.
+
 ## Robots
 
 ```bash

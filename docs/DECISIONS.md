@@ -1431,3 +1431,63 @@ assignments* (pack a template + check suite, `simview grade` over a folder of su
 added as `[v1]`. FMU import (B-17) is promoted to IR-11 as an optional extra (`fmpy`, free,
 BSD) after M15; FMU export stays in the backlog. The MO-02 live check still waits for a quiet
 machine (two WebKit processes at ~68 % CPU each at the start of M14).
+
+**D-155 — Autosave and recovery (M14, IR-02).** Each window writes its unsaved script and
+diagram to its own session folder in the OS app-data folder (`~/Library/Application Support/
+SimView/recovery` on macOS, `%LOCALAPPDATA%` on Windows, `$XDG_STATE_HOME` on Linux;
+`SIMVIEW_RECOVERY` overrides), 2 s after the last edit and every 60 s, so a kill loses at most
+a couple of seconds of typing; `state.json` is replaced atomically. A clean close removes the
+folder. A folder whose process is gone is a crashed session: the next start offers the newest
+one (older ones next time) with a per-file `+a −r lines` summary and the full diff under *Show
+Details*. Restoring reopens the project or scene and shows the text as unsaved changes to the
+original files, which aren't touched until the user saves; declining deletes the copy. An
+unhandled Python exception also autosaves before the default handler. Only scripts and
+diagrams are recovered (project settings are small and saved explicitly; panel entries ride
+along in the session).
+
+**D-156 — Plot measurements, tips and notes (M14, IR-05).** Time plots get three header
+buttons: Measure (also **M** / palette), Pin data tip, Add note. Cursors A and B snap to
+samples, so a rise time read between the 10 % and 90 % samples is within one sample of
+`step_info` (which interpolates). The readout sits under the plot (monospace) rather than on
+it, so it never hides data: Δt, and per trace Δy, min, max, mean and RMS over the inclusive
+window, NaNs ignored (`simview.analysis.measure.window_stats`). Tips and notes belong to the
+run, not the plot: every plot of that run shows them, and they're saved beside the log as
+`<run>.notes.json` (the Parquet log is never rewritten). Notes made on a live run are written
+when the run is saved. In tip/note mode a click on an existing tip or note removes it.
+
+**D-157 — Other runs on the same plot (M14, DA-08).** Runs panel *Plot* (or the palette's
+*Plot Other Runs With This One…*) adds each selected run's copy of every plotted signal to the
+time plots, dashed in the trace's own color and named `signal · run`; new time plots get them
+too, and measurements include them. Time plots only (XY overlays can come later). The runs are
+read from their logs; no replay is needed.
+
+**D-158 — Background jobs (M14, IR-07).** A job is a `simview` command line (`sweep`, `test`
+or `run`) run as `python -m simview.runner.jobs exec <folder> -- <args>` in its own process
+group, output to `output.txt`, exit code to `exit`. Jobs outlive the app: after a crash a job
+that is still running is picked up again, one that stopped without an exit code is
+*Interrupted*. The queue (`jobs.json`) is in the app-data folder (`SIMVIEW_JOBS` overrides);
+one job runs at a time because sweeps already use every core. Progress goes through a file
+named by `SIMVIEW_PROGRESS` (sweeps: trials; suites: a count, as the total isn't known up
+front). Cancel sends SIGTERM to the group, then SIGKILL after 1.5 s (Windows: `taskkill /T
+/F`, not yet tested on Windows). Resume: `sv.sweep(..., resume=True)` keeps a journal
+(`trials.jsonl`, one finished trial per line) and `plan.json`; resuming checks the plan is the
+same, drops a line cut short by the kill, and runs only the missing trials. A new `simview
+sweep` command exposes sweeps without Python, with `--param NAME=distribution`, `--grid`,
+`--resume` and `--variations FILE.json` (the panel's entries as data). The Sweep dialog asks
+for duration, trials, seed, and a value or distribution per numeric scene parameter (blank
+keeps the scene's), checked before the job starts. A finished job shows *Open Results* in the
+status bar and alerts the window.
+
+**D-159 — Help where you are (M14, IR-09).** Panel pages are Markdown files shipped in the
+package (`simview/help/`), shown in a small non-modal browser with back and home. Block pages
+are generated from each block's `doc` and `defaults`, so they can't drift from the code. F1
+walks up from the focused widget to its dock, the 3D view or the diagram (the selected block
+if there is exactly one). Every action's tooltip is its name plus its shortcut in the OS's
+notation (Run and Pause show Space). New menus: Plots, Jobs, Help.
+
+**D-160 — The guided first run (M14, IR-09).** A card in the top-right of the central area
+with five steps (open a template, run, plot a signal, add a fault and Apply, compare the runs
+on one plot). It watches the window and moves on when each step is done; *Show me* triggers the
+relevant action instead of doing the step. It starts the first time a template is opened,
+can be skipped, and isn't shown again once finished or skipped (`tour/done` in the settings);
+*Help → Guided Tour* restarts it.

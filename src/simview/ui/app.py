@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import sys
 from pathlib import Path
+from typing import Any
 
 from qtpy.QtCore import QSettings, Qt
 from qtpy.QtGui import QFont
@@ -56,6 +57,10 @@ class Controller:
         path = scene_path(template_id)
         if path is not None:
             window.load_scene(path, title)  # D-098
+        from simview.ui.tour import SETTING
+
+        if not self.settings.value(SETTING, False, type=bool):  # IR-09: the first time only
+            window.start_tour()
 
     def open_project(self, path: str) -> None:
         add_recent_project(self.settings, path)
@@ -71,10 +76,71 @@ class Controller:
         self.start.hide()
         return self.window
 
+    def recover(self, session: Any) -> MainWindow:
+        """IR-02: reopen what a crashed session had open and put its unsaved work back."""
+        project = session.extra.get("project")
+        if project and Path(project).exists():
+            self.open_project(project)
+            assert self.window is not None
+            window = self.window
+        else:
+            key = session.project_key or UNTITLED
+            window = self.open_window(key, session.title or "Untitled")
+        window.restore_session(session)
+        return window
+
+    def offer_recovery(self) -> bool:
+        """At start: if a SimView crashed or was killed with unsaved work, offer it back.
+        Returns True when a session was restored."""
+        from simview.ui import recovery
+
+        sessions = recovery.orphaned_sessions()
+        if not sessions:
+            return False
+        session = sessions[0]  # newest; older ones are offered next time
+        if ask_restore(session):
+            self.recover(session)
+            return True
+        recovery.discard(session)
+        return False
+
     def show_start(self) -> None:
         self.start.refresh_recent()
         self.start.show()
         self.start.raise_()
+
+
+def ask_restore(session: Any, parent: Any = None) -> bool:  # noqa: ANN401
+    """The restore prompt: what was unsaved, with the full diff under Show Details."""
+    from qtpy.QtWidgets import QMessageBox
+
+    box = QMessageBox(parent)
+    box.setIcon(QMessageBox.Icon.Question)
+    box.setWindowTitle("Restore Unsaved Work?")
+    box.setText(f"SimView closed unexpectedly. Restore the unsaved work from {session.describe()}?")
+    box.setInformativeText("\n".join(it.summary() for it in session.items))
+    box.setDetailedText("\n\n".join(it.diff() for it in session.items))
+    restore = box.addButton("Restore", QMessageBox.ButtonRole.AcceptRole)
+    box.addButton("Discard", QMessageBox.ButtonRole.DestructiveRole)
+    box.setDefaultButton(restore)
+    box.exec()
+    return box.clickedButton() is restore
+
+
+def _autosave_on_crash(controller: Controller) -> None:
+    """IR-02: an unhandled exception autosaves before the default handler runs."""
+    previous = sys.excepthook
+
+    def hook(kind: Any, value: Any, tb: Any) -> None:  # noqa: ANN401
+        window = controller.window
+        if window is not None:
+            try:
+                window.autosave_now()
+            except Exception:  # noqa: BLE001 - never hide the original error
+                pass
+        previous(kind, value, tb)
+
+    sys.excepthook = hook
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -89,11 +155,12 @@ def main(argv: list[str] | None = None) -> int:
     chosen: ThemeName = args.theme or str(settings.value("theme", "dark"))  # type: ignore[assignment]
     app = create_app([sys.argv[0], *qt_args], chosen)
     controller = Controller(settings)
+    _autosave_on_crash(controller)
     if args.scene is not None:
         if not args.scene.is_file():
             parser.error(f"no scene file at {args.scene}")
         controller.open_window(UNTITLED, args.scene.name).load_scene(args.scene)
-    else:
+    elif not controller.offer_recovery():
         controller.start.show()
     from simview.ui.console.kernel import shutdown
 

@@ -143,6 +143,11 @@ QLabel[role="caption"] {{
     color: {c["text.secondary"]};
     font-size: {t.FONT_SIZE["caption"]}px;
 }}
+QFrame#TourCard {{
+    background: {c["bg.elevated"]};
+    border: {t.HAIRLINE}px solid {c["border.subtle"]};
+    border-radius: {t.RADIUS_FLOATING}px;
+}}
 QLabel[role="title"] {{
     font-size: {t.FONT_SIZE["title"]}px;
     font-weight: {t.WEIGHT_SEMIBOLD};
