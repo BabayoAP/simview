@@ -20,7 +20,7 @@ Decisions made along the way are in [DECISIONS.md](DECISIONS.md). Newest last.
 | M11: Vision world model (PRD 1.4) | ✅ Approved 2026-11-22, merged into `main` (PR #5) | `m11-vision-world-model` | VW-01–VW-11 |
 | M12: Scenario tests + reproducibility (PRD 1.5) | ✅ Approved 2026-11-22, merged into `main` (PR #6) | `m12-scenario-tests` | ST-01–ST-03, RP-01, RP-02 |
 | M13: Randomization + faults (PRD 1.6) | ✅ Approved 2026-12-01, merged into `main` (PR #8) | `m13-randomization-faults` | SR-01, SR-02, MO-02 (live check pending) |
-| M14: Ease of use (PRD 1.7) | Built 2026-12-01, awaiting approval | `m14-ease-of-use` | IR-02, IR-05, IR-07, IR-09, DA-08 |
+| M14: Ease of use (PRD 1.7) | Built 2026-12-01, awaiting approval (PR #9) | `m14-ease-of-use` | IR-02, IR-05, IR-07, IR-09, DA-08 |
 
 ## M1: Skeleton + design system
 
