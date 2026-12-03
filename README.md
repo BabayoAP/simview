@@ -139,6 +139,23 @@ own values and fault times from its seed, so it repeats exactly, and every fault
 - **Help:** **F1** opens the page for the panel or selected block; *Help → Guided Tour* walks
   through open → run → plot → add a fault → compare.
 
+## Autonomous fleet (FleetSim)
+
+Cars in a SimView scene can be driven by [FleetSim](https://github.com/BabayoAP/fleetsim)'s
+on-board software, which reads only the car's own simulated lidar, GPS, odometry and V2X radio
+and drives it with steering and throttle. The same software packs into one file you can put on a
+real car.
+
+```bash
+pip install -e ../fleetsim --no-deps          # the optional extra simview[fleet]
+simview run src/simview/templates/fleet_drive/scene.py --headless --duration 40
+python -m fleetsim.onboard package --out driver.pyz
+FLEETSIM_BUNDLE=driver.pyz simview run src/simview/templates/fleet_drive/scene.py --headless
+```
+
+With `FLEETSIM_BUNDLE` set, every car runs `driver.pyz` as its own process, and the run is
+identical to the in-process one. In the app, open **Autonomous Fleet** from the start screen.
+
 ## Robots
 
 ```bash

@@ -1491,3 +1491,46 @@ on one plot). It watches the window and moves on when each step is done; *Show m
 relevant action instead of doing the step. It starts the first time a template is opened,
 can be skipped, and isn't shown again once finished or skipped (`tour/done` in the settings);
 *Help → Guided Tour* restarts it.
+
+**D-161 — The owner's fleet vision as M14b, not M15 (PRD 1.8, FD).** On 2026-12-03 the owner
+asked to build their original vision across SimView and FleetSim: the cars are simulated
+objects, FleetSim's software is applied to them, and with hardware the same software is
+uploaded to real cars. M15 was already planned (scene builder), so this became **M14b** after
+M14 (the M3b/M5b precedent) rather than renumbering the owner's plan. PRD 1.8 is a draft until
+the owner approves it, like 1.4 was.
+
+**D-162 — The seam is FleetSim's `VehicleIO`, at the raw-sensor level.** FleetSim owns the
+contract and everything on the car's side of it (lidar front end, localiser, follower, driver,
+bundle, ROS 2 adapter); SimView owns the simulated car (`simview.toolboxes.fleet`). Rejected:
+handing FleetSim detections from SimView's ground truth (then the simulator, not the uploaded
+software, decides what the car saw), and copying the agent stack into SimView (two copies drift,
+and what is tested would not be what is uploaded).
+
+**D-163 — `fleetsim` is an optional extra, its tests skip without it.** `simview[fleet]` names
+it; it is not on PyPI (the owner's private repo), so it is installed from the checkout with
+`pip install -e ../fleetsim --no-deps` (it has no dependencies). Every FD test starts with
+`pytest.importorskip("fleetsim")`, so CI and users without it are unaffected, and the toolbox
+registers its template only when `fleetsim` imports (no card that cannot open).
+
+**D-164 — Sensors the driver gets.** Lidar: the existing SN-03 lidar, 16 beams, -15..+5°, 1°,
+60 m, mounted on the roof, points moved from the sensor frame to the rear-axle vehicle frame by
+the mount. GNSS: the existing SN-01 GPS (0.2 m) at the rear axle, plus heading with 0.005 rad
+noise (an INS's output; SimView has no heading sensor). Odometry: speed + 0.05 m/s white noise;
+IMU yaw rate from the bicycle model. Noise draws come from a per-car generator seeded from the
+scene seed and the car's name, like the sensors' own (reset at tick 0).
+
+**D-165 — Lockstep and identical runs in both modes.** The fleet controller runs at the driver
+rate (10 Hz, dividing 1/dt), delivers the radio first, then steps cars in name order; inputs
+are held until the next step (the scheduler's zero-order hold). An uploaded bundle is stepped
+over FleetSim's stdio protocol with the same inputs, and JSON floats round-trip exactly, so the
+two modes produce identical logs (FD-04, tested on 10 s of the template). Bundle processes are
+started at tick 0 and closed at exit or on the next run's start.
+
+**D-166 — What is drawn.** Only lidar returns above 0.3 m (obstacles): four lidars' ground
+rings buried everything else in the first screenshot. Believed boxes extend *back* from the
+track position, because FleetSim positions are front bumpers; sensed tracks in
+`state.warning`, V2X or fused in `accent`, goals in `state.success`, all theme tokens (§7).
+Debugging the template through these drawings found three bugs on FleetSim's side (GNSS noise
+in lidar velocities, a flickering vehicle threshold, side-face slivers as phantom cars), fixed
+there and recorded in its provenance file.
+

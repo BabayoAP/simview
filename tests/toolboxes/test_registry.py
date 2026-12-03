@@ -6,6 +6,7 @@ folder with `entry_points.txt` on `sys.path`, the layout pip writes."""
 
 from __future__ import annotations
 
+import importlib.util
 import sys
 import textwrap
 from importlib.metadata import entry_points
@@ -159,4 +160,5 @@ def test_start_screen_shows_toolbox_templates(site, qapp, settings):
 
     screen = StartScreen(settings)
     assert [c.template_id for c in screen.cards][-1] == "harbor"
-    assert len(screen.cards) == 6  # 4 flagship + vision_drive (built-in toolbox) + harbor
+    fleet = importlib.util.find_spec("fleetsim") is not None  # fleet_drive card, D-163
+    assert len(screen.cards) == 6 + fleet  # 4 flagship + vision_drive (built-in) + harbor

@@ -35,3 +35,23 @@ def perception(tb: Toolbox) -> None:
         ROOT / "vision_drive" / "scene.py",
         icon="eye",
     )
+
+
+def fleet(tb: Toolbox) -> None:
+    """FD (PRD §5.20): FleetSim's on-board driver on SimView cars. Registered only when
+    the optional `fleetsim` package is installed (`simview[fleet]`), so the start screen
+    never offers a card that cannot open."""
+    import importlib.util
+
+    if importlib.util.find_spec("fleetsim") is None:
+        return
+    tb.add_module("fleet", "simview.toolboxes.fleet")
+    from simview.templates import ROOT
+
+    tb.add_template(
+        "fleet_drive",
+        "Autonomous Fleet",
+        "Four cars driven by FleetSim's on-board software, lidar + V2X.",
+        ROOT / "fleet_drive" / "scene.py",
+        icon="car",
+    )

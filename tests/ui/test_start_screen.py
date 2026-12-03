@@ -1,5 +1,7 @@
 """DS-08: start screen with recent projects and template cards."""
 
+import importlib.util
+
 from simview.ui.app import Controller
 from simview.ui.start_screen import StartScreen, add_recent_project, recent_projects
 
@@ -12,7 +14,7 @@ def test_four_template_cards(qapp, settings):
         "ur5_ik",
         "drone_landing",
         "vision_drive",  # the built-in perception toolbox's card (D-133)
-    ]
+    ] + (["fleet_drive"] if importlib.util.find_spec("fleetsim") else [])  # D-163
 
 
 def test_new_and_open_buttons(qapp, settings):

@@ -715,6 +715,44 @@ dependencies.
   job cancel (`taskkill /T`) and the SIGKILL tests are POSIX-only here; CI covers Windows for
   the rest.
 
+## M14b: Autonomous fleet (PRD 1.8 draft, built 2026-12-03, awaiting approval)
+
+Branch `m14b-autonomous-fleet` (off `m14-ease-of-use`, which is PR #9; no PR of its own yet). The owner asked to build their
+original vision with FleetSim (D-161): the cars are simulated objects in SimView, FleetSim's
+software drives them through its `VehicleIO` contract, and the same software is a single file
+that can be uploaded to a real car. FleetSim's side is its PRD 1.1 §7.11 (FR-ONB-01..08).
+
+- `simview.toolboxes.fleet`: `add_car`, `SimVehicleIO`, `Radio`, `Fleet.drive()` (in-process)
+  and `Fleet.drive(bundle=...)` (each car runs the bundle as its own process), drawing of each
+  car's mind, `min_bumper_gap` (truth, for logs only).
+- `Autonomous Fleet` template (`templates/fleet_drive/`): 4 FleetSim cars + 2 scripted, one of
+  which brakes 10 → 1 m/s at 12 s. 40 s headless: no contact (closest bumper gap 3.4 m), every
+  car within 0.23 m of its lane through the bend, RTF 3.6× in-process and 1.1–1.2× uploaded
+  (four car processes) on the Windows box.
+- Uploaded vs in-process: all 53 logged columns identical over 40 s.
+
+### M14b requirement mapping
+
+| ID | Status | Test |
+|---|---|---|
+| FD-01 | ✅ | `tests/toolboxes/fleet/test_fleet.py::test_a_simulated_car_implements_fleetsims_vehicle_interface` |
+| FD-02 | ✅ | `test_the_driver_reads_the_scan_simview_cast_against_the_scene` |
+| FD-03 | ✅ | `test_cars_stop_for_an_obstacle_they_only_know_from_lidar`, `tests/templates/test_fleet_drive.py` |
+| FD-04 | ✅ | `test_an_uploaded_bundle_drives_exactly_like_the_in_process_driver` |
+| FD-05 | ✅ | `test_peers_hear_each_other_over_the_radio` |
+| FD-06 | ✅ | `test_each_car_draws_its_scan_beliefs_goal_and_label` + manual check below |
+| FD-07 | ✅ | `test_the_fleet_toolbox_and_template_register_when_fleetsim_is_installed`, `test_template_contents` |
+
+Manual check (FD-06), in the app on the Windows box (in-app grabs, dark theme): at t ≈ 16 s
+c1 reads `YIELD 1.9 m/s` behind the stopped grey car with lidar returns on its rear face, c2
+holds a blue (fused) box around c1, c3/c4 pass at 12 m/s in the left lane; plots of c1.v,
+c1_target and min_gap stream live. The first shot (all lidar points) was unreadable: D-166.
+
+Open: c1 still yields 14 of 150 driver ticks (one a single-tick STOP at 11.9 s) when a car
+passes alongside at exactly one lane width: FleetSim's 3 m conflict radius, its policy rather
+than perception (49 before the lidar fixes), left as is. The ROS 2 adapter on
+FleetSim's side has never run on hardware.
+
 ## Next
 
 1. M10 (PR #4), M11 (PR #5) and M12 (PR #6) approved 2026-11-22 and merged into `main`, CI

@@ -181,6 +181,7 @@ BUILTINS: tuple[tuple[str, str], ...] = (
     ("aero", "simview.toolboxes.builtin:aero"),
     ("vehicles", "simview.toolboxes.builtin:vehicles"),
     ("perception", "simview.toolboxes.builtin:perception"),
+    ("fleet", "simview.toolboxes.builtin:fleet"),  # registers only with fleetsim (D-163)
 )
 _BUILTIN_MODULES = {name for name, _ in BUILTINS}
 

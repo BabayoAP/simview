@@ -1,6 +1,6 @@
 # SimView — Product Requirements Document
 
-**Version:** 1.7 · **Status:** Ready to build · **Owner:** Harrison
+**Version:** 1.8 (draft) · **Status:** Ready to build · **Owner:** Harrison
 
 **Changes in 1.1 (2026-11-18, approved by the owner):** added §5.10 Robotics depth (RB) and milestone
 **M3b: Robotics depth** before M4, which also finishes TB-ROBOT. Updated §8.3, §8.4, §9, §10, and §12.
@@ -38,6 +38,17 @@ and CI* (MO): CI summaries for `simview test`, a performance regression gate, ru
 housekeeping, a quadrotor battery and energy model, route editing in the viewport, and a mission
 metrics block for UC-2. Five less certain ideas went to [BACKLOG.md](BACKLOG.md) (B-12–B-16). The
 owner's answers are D-148: all defaults, and M13 (SR-01, SR-02, MO-02) is next.
+
+**Changes in 1.8 (2026-12-03, requested by the owner; built as M14b, awaiting approval):**
+the owner's original vision across SimView and FleetSim (`BabayoAP/fleetsim`): the cars are
+simulated objects in SimView, FleetSim's software is applied *to* them, and with the hardware
+the same software is uploaded to real cars to run an autonomous fleet. New use case UC-7
+(autonomous fleet), new §5.20 *Fleet driver* (FD-01–FD-07), an optional extra `simview[fleet]`
+(the `fleetsim` package, which has no dependencies of its own) in §8.1, and milestone **M14b**
+after M14, before M15 (the scene builder keeps its number). The contract between the two
+projects, `VehicleIO`, and the uploadable driver bundle are FleetSim's (its PRD 1.1, §7.11);
+SimView implements the simulated car. Still inside NG6: the bundle is Python, not generated
+embedded code, and runs lockstep, not hard real time. See DECISIONS D-161–D-166.
 
 **Changes in 1.7 (2026-12-01, approved by the owner 2026-12-01):** the owner wants
 SimView to grow toward industry software in the class of MATLAB/Simulink, Onshape and AutoCAD,
@@ -220,6 +231,26 @@ goes near real hardware, and measure how far its perceived world is from the tru
    one in the same format) through the same pipeline offline.
 
 **Features used:** VW-01–VW-11, SN-02, VP-01–VP-08, DA-01–DA-04, RI-02, TB-VEH.
+
+### UC-7: Autonomous fleet (since 1.8)
+**Story:** As Maya, I want several cars in one scene to be driven by FleetSim's fleet software,
+reading only their own simulated sensors, so I can test that software as the cars will run it,
+and then upload the exact same file to real cars.
+
+**Workflow:**
+1. Load template `Autonomous Fleet`. Four cars (SimView entities with a body in the MuJoCo scene,
+   a ray-cast lidar and a GPS) share a two-lane road with scripted traffic; one car ahead brakes
+   hard at 12 s.
+2. Press Run. Each car's driver (FleetSim's agent stack) reads its lidar points, GPS, odometry and
+   V2X radio through FleetSim's `VehicleIO` and drives with steering and throttle.
+3. The viewport shows, per car, the lidar returns off obstacles, the boxes the car believes in
+   (sensed or heard over V2X), its steering goal and a label with its maneuver and speed: the
+   car's mind next to the truth.
+4. Build the driver bundle (`python -m fleetsim.onboard package --out driver.pyz`) and set
+   `BUNDLE`. Each car now runs that file as its own process; the run is identical.
+5. The same file goes on a real car with `python driver.pyz --io ros2` (FleetSim FR-ONB-08).
+
+**Features used:** FD-01–FD-07, SN-01, SN-03, VP-08, DA-01, TB-VEH.
 
 ---
 
@@ -545,8 +576,26 @@ reuse the block editor, suites (ST), runs (RI) and projects (IO-04), and none ne
 | IR-11 | FMU import (co-simulation): an FMI 2.0/3.0 co-simulation FMU (from Modelica, Simulink, Dymola, ...) runs as an entity in a scene and as a block in the block editor, with its inputs, outputs and parameters exposed and logged. Through an optional extra (`simview[fmi]`, `fmpy`); core SimView doesn't need it. | The Modelica reference FMU `Dahlquist` (or a DC motor reference FMU) runs in a scene and matches its reference result within 1e-6; without the extra, loading an FMU gives a one-line message naming the install command. | v1 |
 | IR-12 | Course assignments: an instructor packs a template, starter files and a hidden or visible check suite (ST-01) into one assignment file; students open it from the start screen; `simview grade <assignment> <submissions-folder>` runs every submission headless and writes a CSV and an HTML summary (score per check, errors). No accounts or server. | Grading a folder of 30 copies of the UC-1 assignment (some broken on purpose) gives the expected score for each, and a submission that crashes or loops is scored zero with its error after a time limit, without stopping the rest. | v1 |
 
+### 5.20 Fleet driver (FD) — 1.8 draft, built as M14b
+
+*Since 1.8.* SimView simulates the cars; FleetSim's on-board software drives them. The seam is
+FleetSim's `VehicleIO` contract (raw sensors in, steering and acceleration out), so the software
+never learns whether its car is simulated or real. Optional extra `simview[fleet]`.
+
+| ID | Requirement | Acceptance | Tag |
+|---|---|---|---|
+| FD-01 | Fleet car: `fleet.add_car(...)` adds a kinematic-bicycle car with a body box, a ray-cast lidar and a GPS on a road lane, implementing FleetSim's `VehicleIO` (`SimVehicleIO`), with the road's lanes as its map. | `isinstance(io, VehicleIO)`; the map's lane 0 is the right lane. | v1 |
+| FD-02 | The driver reads the scene: lidar points are SimView's ray-cast hits (SN-03) moved into the vehicle frame, GNSS is the GPS sensor (SN-01), odometry and IMU come from the car's motion with noise; no entity state or ground truth is handed over. | A box 30 m down the lane appears 29.0 ± 0.3 m ahead in the scan the driver reads. | v1 |
+| FD-03 | In-process driver: `Fleet.drive()` steps FleetSim's `OnboardDriver` on every car at 10 Hz, in name order, deterministic. | A car stops before a box in its lane known only from lidar; the fleet template drives through a hard stop with no contact and every car within 0.5 m of its lane. | v1 |
+| FD-04 | Uploaded driver: `Fleet.drive(bundle=...)` runs a FleetSim driver bundle as each car's own process (stdio, lockstep). | Every logged signal is identical to the in-process run. | v1 |
+| FD-05 | V2X radio: a shared broadcast channel with range, delivering each step's broadcasts on the next. | Cars hear each other's CAMs and fuse them into tracks. | v1 |
+| FD-06 | The car's mind in the viewport: per car, obstacle lidar returns, believed boxes (sensed vs V2X/fused in theme colours), steering goal and a maneuver/speed label. | Pinned by test; the look is a documented manual check (PROGRESS M14b). | v1 |
+| FD-07 | `Autonomous Fleet` template (UC-7), offered on the start screen only when `fleetsim` is installed. | The card opens and runs headless at ≥ 1× real time in both modes. | v1 |
+
 Experimental ideas that are not yet requirements (ROS 2 and autopilot bridges, cloud batch runs,
-VLA benchmarks, fleet operations, and more) are parked in [BACKLOG.md](BACKLOG.md).
+VLA benchmarks, fleet operations, and more) are parked in [BACKLOG.md](BACKLOG.md). (Since 1.8 a
+ROS 2 bridge exists on FleetSim's side, for the driver on a real car; SimView itself still has
+none.)
 
 ---
 
@@ -769,6 +818,7 @@ Default workspace (MATLAB layout, Onshape finish):
 | Logging storage | Apache Arrow / Parquet (`pyarrow`) | Columnar, fast, compact, readable from pandas and polars. | HDF5: harder for concurrent access. |
 | RL | Gymnasium, Stable-Baselines3 (optional extra: `pip install simview[rl]`) | Standard RL interfaces. | RLlib: heavy. |
 | ML | PyTorch (optional extra) | Most common in research. | — |
+| Fleet driver (1.8) | `fleetsim` (optional extra: `simview[fleet]`; the owner's own package, no dependencies of its own, installed from its checkout) | The driver software and the `VehicleIO` contract live in one place, so SimView tests exactly what is uploaded to a car. | Copying the agent stack into SimView: two copies drift. |
 | Video (v1) | opencv-python-headless (optional extra: `pip install simview[video]`, VW-20) | Webcam and video-file reading. | PyAV: video files only, no webcam. |
 | Design assets | Inter + JetBrains Mono (OFL), Lucide icons (ISC), bundled in `src/simview/ui/assets/`. Theming via `qtpy` + a generated QSS. | Permissive licenses, cross-platform consistency, a modern look. | Platform-native fonts and icons: inconsistent across operating systems. |
 | Packaging | `pyproject.toml` (hatchling); later PyInstaller for standalone builds | Simple. | conda-only. |
@@ -946,6 +996,7 @@ Stop for review after each one.
 | 15–16 | **M12: Scenario tests + reproducibility** (PRD 1.5) | Test scenarios in Python or TOML with pass/fail criteria, suites and `simview test` with JUnit XML and HTML reports, baselines and a regression gate, run manifests, `simview reproduce`. | ST-01–ST-03, RP-01, RP-02 | The ST and RP acceptance criteria in §5.13 and §5.17 pass. A seeded suite with one planted failure exits 1 and names it in JUnit, the same both times. A PID gain change that worsens settling time >10% is flagged as a regression. `simview reproduce` returns identical for every template on the same machine. The hero demo's checks run as a suite. All earlier tests still pass. |
 | 17–18 | **M13: Randomization + faults** (PRD 1.6) | Domain randomization (`scene.randomize`, suites, CLI, sweeps, RL resets), fault injection (sensor dropout, GPS outage, frozen reading, bias, noise burst, stuck actuator, rotor loss, command delay), sensor and actuator delay, the Faults & Variations panel, the UC-2 "GPS outage 10 s" example and `faults.toml`, the performance regression gate. | SR-01, SR-02, MO-02 | The SR-01/SR-02 acceptance criteria in §5.14 pass, and every fault and variation can be set up without writing Python (suite TOML, CLI, GUI). The UC-2 template ships the GPS outage example. All earlier tests still pass. |
 | 19–20 | **M14: Ease of use** (PRD 1.7) | Autosave and crash recovery, plot measurement cursors and annotations, comparing runs on one plot, a background job manager with resume, F1 help, tooltips with shortcuts, and a guided first run. | IR-02, IR-05, IR-07, IR-09, DA-08 | The acceptance criteria of those five requirements pass, each feature works without writing Python, and no new dependencies are added. All earlier tests still pass. |
+| 21 | **M14b: Autonomous fleet** (PRD 1.8 draft) | Fleet cars implementing FleetSim's `VehicleIO`, in-process and uploaded drivers, V2X radio, the car's mind in the viewport, `Autonomous Fleet` template. | FD-01–FD-07 | The FD acceptance criteria pass; an uploaded bundle drives every car identically to the in-process driver; no new core dependencies (`fleetsim` is an optional extra). All earlier tests still pass. |
 | next | **M15: Scene builder + configurations** (PRD 1.7), then IR-03, IR-01 (PyInstaller, unsigned first), IR-11, IR-12 | | IR-04, IR-06, then IR-03, IR-01, IR-11, IR-12 | Planned, not started. |
 
 ---
