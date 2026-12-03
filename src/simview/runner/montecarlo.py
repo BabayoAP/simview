@@ -90,6 +90,7 @@ class TrialSpec:
     metrics: list[str] | None  # None: all the scene declares
     extra: dict[str, Callable[[Any], float]]  # picklable callables from the caller
     variations: dict[str, Any] | None = None  # SR-01/02 as data, added after the scene loads
+    config: str | None = None  # IR-06: the named configuration, recorded in the manifest
 
 
 def _remove(path: Path) -> None:
@@ -113,7 +114,11 @@ def run_trial(spec: TrialSpec) -> dict[str, Any]:
     log = Path(spec.log)
     try:
         scene = load_scene(
-            spec.scene, params=spec.params, seed=spec.seed, variations=spec.variations
+            spec.scene,
+            params=spec.params,
+            seed=spec.seed,
+            variations=spec.variations,
+            config=spec.config,
         )
         result = run(scene, spec.duration, out=log)
         names = list(scene.metrics) if spec.metrics is None else spec.metrics
@@ -240,6 +245,8 @@ def sweep(
     on_trial: Callable[[int, int, dict[str, Any]], None] | None = None,
     variations: Mapping[str, Any] | None = None,
     resume: bool = False,
+    config: str | None = None,
+    config_values: Mapping[str, Any] | None = None,
 ) -> SweepResults:
     """Run `scene` (a scene file) once per trial and return the results table (SE-08).
 
@@ -253,10 +260,25 @@ def sweep(
     `runs/sweep-<time>/`) as `results.parquet`. `variations`: randomizations and faults as
     data, `{"randomize": {...}, "faults": [...]}`, added to every trial's scene (SR-01/02);
     each trial draws its own from its seed. `resume=True` continues an interrupted sweep in
-    `out`: trials already in its journal are kept, not run again (the plan must match)."""
+    `out`: trials already in its journal are kept, not run again (the plan must match).
+    `config` names a configuration of the scene's project (IR-06): its values are constants
+    under `params` and `grid`, and the name goes into every trial's manifest;
+    `config_values` gives them directly when they don't live in a project (a suite's table)."""
     path = Path(scene).resolve()
     if not path.is_file():
         raise FileNotFoundError(f"no scene file {path}")
+    if config:
+        from simview.io.configs import resolve
+
+        values = dict(config_values) if config_values is not None else resolve(config, path)
+        cfg = {k: v for k, v in values.items() if k not in (grid or {})}
+        lists = sorted(k for k, v in cfg.items() if isinstance(v, list) and k not in (params or {}))
+        if lists:
+            raise ValueError(
+                f"configuration {config!r}: {', '.join(lists)} hold lists, but a sweep's "
+                "parameters are single numbers; override them with --param"
+            )
+        params = {**cfg, **(params or {})}  # explicit params and grid axes win over the config
     if duration <= 0:
         raise ValueError(f"duration must be positive, got {duration}")
     plan = plan_trials(params, grid, trials, seed)
@@ -278,6 +300,7 @@ def sweep(
         "seed": seed,
         "plan": plan,
         "variations": variations,
+        "config": config,
     }
     plan_text = json.dumps(plan_key, sort_keys=True, default=str)
     journal = out_dir / JOURNAL_NAME
@@ -318,6 +341,7 @@ def sweep(
             metrics=names,
             extra=extra,
             variations=dict(variations) if variations else None,
+            config=config,
         )
         for i, values in enumerate(plan)
     ]

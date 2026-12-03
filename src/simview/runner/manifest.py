@@ -217,6 +217,9 @@ def build_manifest(
         out["params"] = scene.params.to_json()
     if "duration" in meta:
         out["duration"] = meta["duration"]
+    config = getattr(scene, "config", None)
+    if config:
+        out["config"] = config  # IR-06: the named configuration the run used
     return out
 
 

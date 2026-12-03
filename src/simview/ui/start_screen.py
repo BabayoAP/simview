@@ -90,6 +90,7 @@ class TemplateCard(QFrame):
 class StartScreen(QWidget):
     template_chosen = Signal(str)
     new_scene = Signal()
+    build_scene = Signal()  # IR-04: open the Scene Builder
     project_opened = Signal(str)
 
     def __init__(self, settings: QSettings, parent: QWidget | None = None) -> None:
@@ -123,12 +124,17 @@ class StartScreen(QWidget):
         self.new_button.setIcon(icon("file-plus", "text.on_accent"))
         self.new_button.setProperty("primary", "true")
         self.new_button.clicked.connect(lambda _c=False: self.new_scene.emit())
+        self.build_button = QPushButton("Build a Scene")
+        self.build_button.setIcon(icon("boxes", "text.primary"))
+        self.build_button.setToolTip("Add entities, sensors and faults from a list; no code needed")
+        self.build_button.clicked.connect(lambda _c=False: self.build_scene.emit())
         self.open_button = QPushButton("Open…")
         self.open_button.setIcon(icon("folder-open", "text.primary"))
         self.open_button.clicked.connect(lambda _c=False: self._open())
         buttons = QHBoxLayout()
         buttons.setSpacing(tokens.SPACING[1])
         buttons.addWidget(self.new_button)
+        buttons.addWidget(self.build_button)
         buttons.addWidget(self.open_button)
         buttons.addStretch(1)
 

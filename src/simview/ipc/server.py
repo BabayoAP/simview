@@ -54,6 +54,8 @@ class Server:
         self.scene_path = scene_path
         self.extra_variations: dict[str, Any] | None = None  # from the Faults & Variations panel
         self.seed_override: int | None = None
+        self.param_overrides: dict[str, Any] = {}  # a named configuration's values (IR-06)
+        self.config: str | None = None
         self.key = key  # signs every message both ways (D-136); SimClient passes a random one
         self.ctx = zmq.Context()
         self.sock = self.ctx.socket(zmq.PAIR)
@@ -82,7 +84,11 @@ class Server:
         discover()  # TB-01: the sim process finds installed toolboxes too
         self.running = False
         try:
-            scene = load_scene(Path(self.scene_path))
+            scene = load_scene(
+                Path(self.scene_path),
+                params=self.param_overrides or None,
+                config=self.config,
+            )
             robustness = self._add_panel_variations(scene)
             sim = Sim(scene)
             robustness["drawn"] = sim.variations.record() if sim.variations is not None else {}
@@ -237,6 +243,8 @@ class Server:
             self.extra_variations = msg.get("data") or None
             seed = msg.get("seed")
             self.seed_override = None if seed is None else int(seed)
+            self.param_overrides = dict(msg.get("params") or {})
+            self.config = msg.get("config")
             self.load()
             return True
         if cmd == proto.REPLAY:

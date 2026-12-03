@@ -47,6 +47,11 @@ class Controller:
         self.start.template_chosen.connect(self.open_template)
         self.start.new_scene.connect(lambda: self.open_window(UNTITLED, "Untitled"))
         self.start.project_opened.connect(self.open_project)
+        self.start.build_scene.connect(self.open_builder)
+
+    def open_builder(self) -> None:
+        """The start screen's Build a Scene: a new window with the Scene Builder open."""
+        self.open_window(UNTITLED, "Untitled").open_scene_builder()
 
     def open_template(self, template_id: str) -> None:
         from simview.templates import scene_path, template

@@ -216,6 +216,13 @@ QTabBar::tab:selected {{
     color: {c["text.primary"]};
     border-bottom-color: {c["accent"]};
 }}
+QToolTip {{
+    background: {c["bg.elevated"]};
+    color: {c["text.primary"]};
+    border: 1px solid {c["border.subtle"]};
+    border-radius: {t.RADIUS_CONTROL}px;
+    padding: {t.SPACING[0]}px {t.SPACING[1]}px;
+}}
 QMenuBar, QMenu {{
     background: {c["bg.elevated"]};
 }}

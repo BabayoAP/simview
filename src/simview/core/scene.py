@@ -115,6 +115,7 @@ class Scene:
         self.visuals: dict[str, Visual] = {}  # VP-01: mesh files drawn but not simulated
         self.trails: dict[str, TrailStyle] = {}  # VP-04: per-entity trail settings
         self.file: Path | None = None  # the scene file it was loaded from (RI-01), if any
+        self.config: str | None = None  # the named configuration it was loaded with (IR-06)
         # SC-05: live parameters; scalars are logged as `params.<name>` channels.
         self.params = Params(on_declare=self._param_declared)
         self.diagrams: dict[str, Any] = {}  # BD-04/05: name -> blocks.runtime.DiagramRun

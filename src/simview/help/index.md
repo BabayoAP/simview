@@ -16,5 +16,6 @@ on one plot. *Help → Guided Tour* walks you through exactly that.
 
 ## Also
 - [Keyboard shortcuts](shortcuts) · [Blocks](blocks)
+- [Scene Builder](scene_builder) · [Configurations](configurations)
 - Every command is in the command palette: **Ctrl+K** (⌘K on a Mac), type a few letters.
 - Your unsaved scripts and diagrams are autosaved; after a crash SimView offers them back.

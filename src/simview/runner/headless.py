@@ -20,13 +20,16 @@ def load_scene(
     params: Mapping[str, Any] | None = None,
     seed: int | None = None,
     variations: Mapping[str, Any] | None = None,
+    config: str | None = None,
 ) -> Scene:
     """Execute a scene file and return its module-level `scene` (a `simview.Scene`).
 
     `params` replaces the values the file declares (`scene.params.gust = 1.5`) while the file
     runs, so code that reads them during setup sees the new values (D-106). Naming a parameter
     the file doesn't declare is an error. `seed` replaces the scene's seed. `variations` adds
-    randomizations and faults as data, `{"randomize": {...}, "faults": [...]}` (SR-01/02)."""
+    randomizations and faults as data, `{"randomize": {...}, "faults": [...]}` (SR-01/02).
+    `config` is the name of the named configuration (IR-06) whose values were passed as
+    `params`; it's recorded in the run's manifest."""
     with overrides(params or {}) as used:
         namespace = runpy.run_path(str(path), run_name="__simview_scene__")
     scene = namespace.get("scene")
@@ -39,6 +42,7 @@ def load_scene(
     if seed is not None:
         scene.seed = int(seed)
     scene.file = Path(path).resolve()
+    scene.config = config
     if variations:
         scene.add_variations(variations.get("randomize"), variations.get("faults", ()))
     return scene
@@ -109,6 +113,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--headless", action="store_true", help="no rendering (required for now)")
     parser.add_argument("--duration", type=float, default=10.0, help="seconds (default 10)")
     parser.add_argument("--seed", type=int, help="override the scene's seed")
+    parser.add_argument(
+        "--config",
+        metavar="NAME",
+        help="a named configuration of the project the scene is in (IR-06)",
+    )
     parser.add_argument("--out", type=Path, help="Parquet log path (default runs/<time>.parquet)")
     parser.add_argument(
         "--no-machine-info",
@@ -145,10 +154,12 @@ def main(argv: list[str] | None = None) -> int:
     except ValueError as exc:
         parser.error(str(exc))
     from simview.core.variation import VariationError
+    from simview.io.configs import ConfigError, resolve
 
     try:
-        scene = load_scene(args.scene, variations=variations)
-    except VariationError as exc:
+        params = resolve(args.config, args.scene) if args.config else None
+        scene = load_scene(args.scene, variations=variations, params=params, config=args.config)
+    except (VariationError, ConfigError, KeyError) as exc:
         print(f"simview run: error: {exc}", file=sys.stderr)
         return 2
     if args.seed is not None:

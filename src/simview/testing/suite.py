@@ -106,6 +106,8 @@ def run_scenario(
         keep_logs=True,
         out=out,
         variations=scenario.variations(),
+        config=scenario.config,
+        config_values=scenario.config_values,
     )
     skip = {"trial", "seed", "status", "error", "wall_s", "log"}
     cases = []
