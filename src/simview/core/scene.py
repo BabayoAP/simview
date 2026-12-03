@@ -65,6 +65,11 @@ class Context:
         """The RL policy's latest action (ML-01), or None when the scene isn't run as an env."""
         return self.sim.action
 
+    @property
+    def models(self) -> dict[str, Any]:
+        """Attached models' newest outputs by name (ML-05), see `Scene.attach_model`."""
+        return self.sim.models
+
 
 @dataclass
 class Target:
@@ -122,6 +127,7 @@ class Scene:
         self.task: dict[str, Any] | None = None  # ML-01: the scene's RL task, see rl_task()
         self.pipelines: list[Any] = []  # VW-04: perception pipelines, see add_pipeline()
         self.variations = Variations(self)  # SR-01 / SR-02: see randomize() and fault()
+        self.models: dict[str, Any] = {}  # ML-05: name -> core.models.ModelRun
 
     def _param_declared(self, name: str, value: Value) -> None:
         if isinstance(value, float):
@@ -534,6 +540,50 @@ class Scene:
         self.pipelines.append(pipeline)
         return pipeline
 
+    def attach_model(
+        self,
+        model: Any,  # noqa: ANN401 - a callable or a torch.nn.Module
+        input: str | Callable[[float, Scene, Context], Any],  # noqa: A002 - PRD's name
+        *,
+        name: str = "model",
+        labels: Sequence[str] | int | None = None,
+        kind: str = "values",
+        rate: float | None = None,
+        logits: bool = False,
+        batch: bool = True,
+    ) -> Any:
+        """Run a learned model every tick (ML-05); see `simview.core.models`.
+
+        `input` is a stream name (a camera feeds its image), an entity name (its state
+        vector), or `fn(t, scene, ctx)`. The model runs before the controllers, which read its
+        newest output as `ctx.models[name]`. `labels` names the logged outputs (or counts
+        them): `<name>.<label>` for `kind="values"`, `<name>.p_<label>` for "discrete" action
+        probabilities, `<name>.mu_<label>` / `<name>.sigma_<label>` for a "gaussian" policy.
+        """
+        from simview.core.models import KINDS, ModelRun, make_labels
+
+        if kind not in KINDS:
+            raise ValueError(f"kind must be one of {KINDS}, got {kind!r}")
+        if not name.isidentifier() or name in self.models or name in self.entities:
+            raise ValueError(f"model name {name!r} is taken or not an identifier")
+        if not (callable(input) or isinstance(input, str)):
+            raise TypeError("input must be a stream or entity name, or fn(t, scene, ctx)")
+        if not callable(model):
+            raise TypeError("model must be callable (a function or a torch.nn.Module)")
+        if rate is not None:
+            self.controller(rate)  # validates the rate
+        run = ModelRun(name, model, input, kind, make_labels(labels, kind), logits, batch)
+        for i, ch in enumerate(run.channels()):
+            if ch in self.channels:
+                raise ValueError(f"signal {ch!r} already exists")
+            self.channels[ch] = lambda sim, n=name, i=i: _model_value(sim, n, i)
+            self.channel_units[ch] = ""
+        # Models run before every controller (in the order attached), so a controller reads
+        # this tick's output. Sim fixes the controller order when a run starts.
+        self.controllers.insert(len(self.models), Controller(run, rate))
+        self.models[name] = run
+        return run
+
     def log(self, name: str, fn: LogFn, unit: str = "") -> None:
         """Log a user-tagged channel each tick. `fn(sim)` returns a float (SE-06).
         `unit` (e.g. "m") labels its plot axis (DS-09)."""
@@ -544,3 +594,9 @@ class Scene:
 
     def __getitem__(self, name: str) -> Entity:
         return self.entities[name]
+
+
+def _model_value(sim: Any, name: str, i: int) -> float:  # noqa: ANN401
+    """Logged value i of a model (ML-05): NaN until the model has run."""
+    values = sim.model_values.get(name)
+    return float("nan") if values is None else float(values[i])

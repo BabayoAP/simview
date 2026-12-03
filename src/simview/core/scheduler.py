@@ -31,6 +31,8 @@ class Sim:
         self.draw = DrawList()  # VP-07: shown by the viewport, recorded headless too
         self.params = scene.params  # SC-05: changes take effect on the next tick
         self.action: object = None  # ML-01: set by the RL env before each step
+        self.models: dict[str, Any] = {}  # ML-05: attached models' newest outputs
+        self.model_values: dict[str, np.ndarray] = {}  # ... and their logged numbers
         self.params.freeze()
         # SR-01 / SR-02: this run's randomized values and fault windows, drawn from the seed
         # before anything resets (sensor delays and camera intrinsics are read at reset).

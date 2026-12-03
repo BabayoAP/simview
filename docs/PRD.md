@@ -358,9 +358,9 @@ Tag meanings:
 | ML-02 | Vectorized env wrapper compatible with Stable-Baselines3 `VecEnv`. | MVP |
 | ML-03 | Training panel streams scalar metrics through a simple `simview.log_metric(name, step, value)` API, and also reads TensorBoard event files. | MVP |
 | ML-04 | Click a point on a training curve to replay that episode in the viewport. This requires episodes to be logged at a configurable interval. | MVP |
-| ML-05 | `scene.attach_model(model, input=...)` runs PyTorch inference per tick and exposes the outputs to the overlay and draw APIs. | v1 |
+| ML-05 | `scene.attach_model(model, input=...)` runs PyTorch inference per tick and exposes the outputs to the overlay and draw APIs. _Built early on `away/2026-12-03` (D-169), pending owner approval._ | v1 |
 | ML-06 | Camera overlay panel showing bounding boxes, class labels, and activation heatmaps. | v1 |
-| ML-07 | Action-distribution panel for the current policy output. | v1 |
+| ML-07 | Action-distribution panel for the current policy output. _Built early on `away/2026-12-03` as the Plots panel's "Policy distribution" kind (D-170), pending owner approval._ | v1 |
 
 ### 5.8 Toolbox / plugin system (TB)
 

@@ -1554,3 +1554,24 @@ fell to ~5 ms; the template's viewport went from 25.9 to 35.4 fps with no plots 
 time cursor in the plots now moves at PLOT_FPS with the data instead of every tick (scrubbing is
 unchanged). Remaining per-frame costs: plot repaint with axes ~15 ms when time plots are open
 (pyqtgraph AxisItem), VTK's ~6 ms fixed render floor (context switches, not scene size).
+
+**D-169 — ML-05 `scene.attach_model` (built on /away 2026-12-03, owner asked for more ML;
+pending approval).** `scene.attach_model(model, input, *, name, labels, kind, rate, logits,
+batch)` runs any callable, or a PyTorch module detected without importing torch (run under
+`no_grad`, batch dimension added and removed), as a controller placed *before* the user's
+controllers, so they read this tick's output as `ctx.models[name]` (and draw with it). `input`
+is a stream (a camera feeds its `rgb`), an entity (its state vector) or `fn(t, scene, ctx)`.
+Outputs are logged as ordinary signals grouped under the model's name: `<name>.<label>`
+(`values`), `<name>.p_<label>` (`discrete`; `logits=True` applies softmax) or
+`<name>.mu_<label>` / `<name>.sigma_<label>` (`gaussian`), at most 32 per model; NaN until the
+first inference. Dict outputs (detections, images) are kept in `ctx.models` but not logged.
+`labels` is required so the log's columns are known before the run. No new dependency; runs
+are byte-identical per seed (tested). Example: `examples/policy_in_the_loop.py`.
+
+**D-170 — ML-07 as a "Policy distribution" plot kind, not a new dock.** The bottom tab group
+already holds six panels; a plot kind gets the timeline cursor, scrubbing, replay, export and
+theming for free. Dropping any `p_` / `mu_` / `sigma_` signal (or the model's group) brings the
+whole model. Discrete: probability bars at the cursor row, the most likely action in `accent`,
+the rest at reduced alpha, y fixed to 0..1, actions as tick labels. Gaussian: one density per
+action dimension over mean ± 4σ, Okabe-Ito colours. With no cursor (live) it shows the newest
+row. Items are reused while the layout holds (no rebuild per cursor move).

@@ -211,7 +211,7 @@ def test_panel_toolbar_adds_plots(panel):
     for kind, button in panel.add_buttons.items():
         button.click()
         assert panel.plots[-1].kind == kind
-    assert len(panel.plots) == 4
+    assert len(panel.plots) == 5  # time, XY, scatter, histogram, distribution (ML-07)
     got = []
     panel.export_data.connect(lambda: got.append(1))
     from qtpy.QtWidgets import QToolButton

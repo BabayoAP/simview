@@ -2,7 +2,9 @@
 
 Plot kinds: time (signals against sim time, with the synced time cursor), XY (the first signal is
 X, the rest are plotted against it, e.g. a top-view trajectory), scatter (XY without lines), and
-histogram. Styling follows §7.6 from theme tokens; image exports use the light theme (DS-09).
+histogram, and distribution (ML-07: an attached model's action probabilities as bars, or its
+Gaussian policy as densities, at the timeline cursor). Styling follows §7.6 from theme tokens;
+image exports use the light theme (DS-09).
 """
 
 from __future__ import annotations
@@ -45,13 +47,18 @@ KINDS = {
     "xy": ("spline", "XY plot"),
     "scatter": ("chart-scatter", "Scatter plot"),
     "histogram": ("chart-column", "Histogram"),
+    "distribution": ("chart-bar", "Policy distribution"),
 }
 HINTS = {
     "time": "Drag signals here to plot them against time.",
     "xy": "Drag the X signal here first, then one or more Y signals.",
     "scatter": "Drag the X signal here first, then one or more Y signals.",
     "histogram": "Drag signals here to see their distribution.",
+    "distribution": "Drag a model's p_ or mu_ / sigma_ signals here (scene.attach_model).",
 }
+DIST_POINTS = 200  # samples per Gaussian density curve
+DIST_SIGMAS = 4.0  # each density is drawn over mean ± 4 sigma
+DIST_BAR_WIDTH = 0.8  # of the slot per action
 XY_POINTS = 20_000  # most points an XY line is drawn with (strided; DA-04)
 SCATTER_POINTS = 5_000  # most points a scatter series is drawn with
 HISTOGRAM_BINS = 100  # at most
@@ -133,6 +140,7 @@ class PlotView(QFrame):
         self.overlay_curves: dict[tuple[str, str], pg.PlotDataItem] = {}
         self.mode: str | None = None  # None, "tip" (click pins a data tip) or "note"
         self._note_items: list[Any] = []
+        self.dist_items: list[Any] = []  # ML-07: bars / density curves
 
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
@@ -247,6 +255,8 @@ class PlotView(QFrame):
     def add_signals(self, names: list[str]) -> None:
         if self.history is None:
             return
+        if self.kind == "distribution":
+            names = distribution_signals(names, list(self.history.units))
         for n in names:
             if n in self.history.units and n not in self.names:
                 self.names.append(n)
@@ -267,6 +277,8 @@ class PlotView(QFrame):
         """(curve key, legend name): time and histogram plot every signal; XY plots Y vs X."""
         if self.kind in ("xy", "scatter"):
             return [(n, n) for n in self.names[1:]]
+        if self.kind == "distribution":
+            return []  # drawn by _draw_distribution at the cursor, not as curves
         return [(n, n) for n in self.names]
 
     def _rebuild(self) -> None:
@@ -304,6 +316,9 @@ class PlotView(QFrame):
             n = len(self.curves) + len(self.overlay_curves)
             self.legend.setVisible(n > 1)
             self.legend.setColumnCount(max(1, min(n, LEGEND_COLUMNS)))
+        for item in self.dist_items:
+            self.plot.removeItem(item)
+        self.dist_items = []
         self._style_curves()
         self._labels()
         self._drawn_version = -1
@@ -343,6 +358,11 @@ class PlotView(QFrame):
                 p.setLabel("left", label(ys[0], self._unit(ys[0])))
             else:
                 p.setLabel("left", label("Y", units.pop() if len(units) == 1 else ""))
+        elif self.kind == "distribution":
+            groups = distribution_groups(names)
+            gauss = any(g["sigma"] for g in groups.values())
+            p.setLabel("bottom", "Action" if not gauss else "Action value")
+            p.setLabel("left", "Density" if gauss else "Probability")
         else:
             units = {self._unit(n) for n in names}
             only = names[0] if len(names) == 1 else "Value"
@@ -368,6 +388,8 @@ class PlotView(QFrame):
             return
         if self.kind == "time":
             self._draw_time()
+        elif self.kind == "distribution":
+            pass  # follows the cursor (_place_cursor)
         elif self.kind in ("xy", "scatter"):
             cap = XY_POINTS if self.kind == "xy" else SCATTER_POINTS
             step = max(1, h.n // cap)
@@ -431,6 +453,10 @@ class PlotView(QFrame):
 
     def _place_cursor(self) -> None:
         h, i = self.history, self.cursor_index
+        if self.kind == "distribution":
+            if h is not None and h.n and self._complete():
+                self._draw_distribution(h.n - 1 if i is None else min(i, h.n - 1))
+            return
         ok = h is not None and i is not None and 0 <= i < h.n and self._complete()
         self.cursor.setVisible(ok and self.kind in ("time", "histogram"))
         self.cursor_dot.setVisible(ok and self.kind in ("xy", "scatter"))
@@ -445,6 +471,70 @@ class PlotView(QFrame):
             x = float(h.signal(self.names[0])[i])
             ys = [float(h.signal(n)[i]) for n in self.names[1:]]
             self.cursor_dot.setData([x] * len(ys), ys)
+
+    def _draw_distribution(self, row: int) -> None:
+        """ML-07: each model's output at history row `row`: probability bars (discrete) or a
+        density per action dimension (Gaussian). Items are reused while the layout holds."""
+        h = self.history
+        assert h is not None
+        groups = distribution_groups(self.names)
+        c = lambda token: tokens.color(self.theme, token)  # noqa: E731
+        specs: list[tuple[str, Any]] = []
+        slot = 0
+        ticks: list[tuple[float, str]] = []
+        for model, g in groups.items():
+            if g["p"]:
+                probs = np.array([float(h.signal(n)[row]) for _lab, n in g["p"]])
+                xs = np.arange(slot, slot + len(probs), dtype=float)
+                ticks += [(x, f"{lab}") for x, (lab, _n) in zip(xs, g["p"], strict=True)]
+                specs.append(("bars", (xs, np.nan_to_num(probs), model)))
+                slot += len(probs) + 1
+            for k, (lab, mu_name) in enumerate(g["mu"]):
+                sig_name = dict(g["sigma"]).get(lab)
+                mu = float(h.signal(mu_name)[row])
+                sigma = float(h.signal(sig_name)[row]) if sig_name else float("nan")
+                specs.append(("pdf", (mu, sigma, f"{model}.{lab}", k)))
+        if len(specs) != len(self.dist_items) or any(
+            (kind == "bars") != isinstance(item, pg.BarGraphItem)
+            for (kind, _), item in zip(specs, self.dist_items, strict=False)
+        ):
+            for item in self.dist_items:
+                self.plot.removeItem(item)
+            self.dist_items = []
+            for kind, _ in specs:
+                item = pg.BarGraphItem(x=[], height=[], width=DIST_BAR_WIDTH) if kind == "bars" \
+                    else pg.PlotDataItem()  # fmt: skip
+                self.plot.addItem(item)
+                self.dist_items.append(item)
+        k_pdf = 0
+        for (kind, data), item in zip(specs, self.dist_items, strict=True):
+            if kind == "bars":
+                xs, probs, _model = data
+                best = int(np.argmax(probs)) if len(probs) else -1
+                brushes = [
+                    pg.mkBrush(c("accent") if j == best else _alpha(c("accent"), 110))
+                    for j in range(len(probs))
+                ]
+                item.setOpts(x=xs, height=probs, width=DIST_BAR_WIDTH, brushes=brushes,
+                             pen=pg.mkPen(None))  # fmt: skip
+            else:
+                mu, sigma, _name, _k = data
+                color = tokens.OKABE_ITO[k_pdf % len(tokens.OKABE_ITO)]
+                k_pdf += 1
+                if not (np.isfinite(mu) and np.isfinite(sigma) and sigma > 0):
+                    item.setData(np.zeros(0), np.zeros(0))
+                    continue
+                x = np.linspace(mu - DIST_SIGMAS * sigma, mu + DIST_SIGMAS * sigma, DIST_POINTS)
+                y = np.exp(-0.5 * ((x - mu) / sigma) ** 2) / (sigma * np.sqrt(2 * np.pi))
+                fill = pg.mkBrush(_alpha(color, tokens.PLOT_FILL_ALPHA))
+                pen = pg.mkPen(color, width=tokens.PLOT_LINE_WIDTH)
+                item.setData(x, y, pen=pen, fillLevel=0, brush=fill)
+        axis = self.plot.getAxis("bottom")
+        axis.setTicks([ticks] if ticks and k_pdf == 0 else None)
+        if ticks and k_pdf == 0:
+            self.plot.setYRange(0.0, 1.0, padding=0.02)
+        else:
+            self.plot.enableAutoRange(axis="y")
 
     # -- mouse: hover readout, click to seek or select ---------------------------------------
     def _view_x(self, scene_pos: QPointF) -> float | None:
@@ -964,3 +1054,26 @@ class PlotPanel(QWidget):
     def set_theme(self, theme_name: ThemeName) -> None:
         for p in self.plots:
             p.style(theme_name)
+
+
+def distribution_groups(names: list[str]) -> dict[str, dict[str, list[tuple[str, str]]]]:
+    """ML-07: model output signals by model: {"pi": {"p": [(label, signal)], "mu": [...],
+    "sigma": [...]}} from `<model>.p_<label>`, `<model>.mu_<label>`, `<model>.sigma_<label>`."""
+    out: dict[str, dict[str, list[tuple[str, str]]]] = {}
+    for n in names:
+        model, dot, rest = n.rpartition(".")
+        if not dot:
+            continue
+        for key in ("p", "mu", "sigma"):
+            if rest.startswith(key + "_"):
+                g = out.setdefault(model, {"p": [], "mu": [], "sigma": []})
+                g[key].append((rest[len(key) + 1 :], n))
+                break
+    return out
+
+
+def distribution_signals(dropped: list[str], available: list[str]) -> list[str]:
+    """A dropped model output signal brings its whole group (all actions of that model)."""
+    models = set(distribution_groups(dropped)) | {n for n in dropped if "." not in n}
+    picked = [n for n in available if n.rpartition(".")[0] in models]
+    return [n for n in picked if distribution_groups([n])]
