@@ -151,6 +151,7 @@ class MainWindow(QMainWindow):
         self._shown: tuple | None = None
         self._last_tick_at = 0.0
         self._plots_at = 0.0
+        self._defer_live_cursor = False  # _tick: the live plot cursor waits for PLOT_FPS
         # VW-08 / VW-09: perception views (D-134)
         self.geometry_mode = "both"
         self.perception_history = PerceptionHistory()  # the live session's logged rows
@@ -782,8 +783,14 @@ class MainWindow(QMainWindow):
             self._live_frame = frame
             speed = "max" if frame.speed <= 0 else f"{frame.speed:g}×"
             self.rtf_label.setText(f"RTF {frame.rtf:.2f}× ({speed})")
+        plots_due = self.plots is not None and now - self._plots_at >= 1.0 / tokens.PLOT_FPS
+        # A live cursor moves every tick and repaints every plot (axes included); move it at
+        # PLOT_FPS with the data instead. Scrubbing still moves it at once (show_time).
+        self._defer_live_cursor = not plots_due
         self.show_time()
-        if self.plots is not None and now - self._plots_at >= 1.0 / tokens.PLOT_FPS:
+        self._defer_live_cursor = False
+        if plots_due:
+            assert self.plots is not None
             self._plots_at = now
             self.plots.refresh()
 
@@ -820,7 +827,7 @@ class MainWindow(QMainWindow):
             if self.inspector is not None:
                 self.inspector.update_frame(frame)
             self.sim_view.render()
-        if self.plots is not None:
+        if self.plots is not None and not (self._defer_live_cursor and shown is None):
             self.plots.set_cursor(pb.index if row >= 0 else None, pb.preview)
         if self.timeline is not None and h is not None and h.n:
             self.timeline.show_state(

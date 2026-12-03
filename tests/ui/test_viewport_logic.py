@@ -177,3 +177,27 @@ def test_fly_keys():
     np.testing.assert_allclose(nav.fly(c, "w", 1.0).position - c.position, c.forward)
     np.testing.assert_allclose(nav.fly(c, "e", 1.0).position - c.position, nav.UP)
     assert nav.fly(c, "x", 1.0) is c
+
+
+def test_cached_arrow_matches_pyvista_arrow():
+    """set_draws builds arrows from one cached unit arrow; same shape as pv.Arrow."""
+    import pyvista as pv
+
+    from simview.ui.viewport.view import _arrow
+
+    rng = np.random.default_rng(1)
+    for _ in range(5):
+        a = rng.normal(size=3)
+        d = rng.normal(size=3) * 2
+        ref = pv.Arrow(start=a, direction=d, scale=float(np.linalg.norm(d)))
+        new = _arrow(a, a + d, "#FF0000")
+        u = d / np.linalg.norm(d)
+        profiles = []
+        for mesh in (ref, new):
+            v = mesh.points - a
+            along = v @ u
+            radial = np.linalg.norm(v - np.outer(along, u), axis=1)
+            profiles.append([along.min(), along.max(), radial.max()])
+        assert np.allclose(*profiles, atol=1e-4)
+        assert new.point_data["rgb"].shape == (new.n_points, 3)
+    assert _arrow(np.zeros(3), np.zeros(3), "red") is None

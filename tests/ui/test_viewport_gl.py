@@ -198,6 +198,24 @@ def test_debug_draws(scene_view):
     assert vp.draw_actors == [] and vp.draw_meshes == []
 
 
+def test_debug_draws_reuse_actors(scene_view):
+    """NF-01 (/away 2026-12-03): a controller drawing every tick swaps meshes in the same
+    actors instead of adding and removing actors 60 times a second; unused slots hide."""
+    vp, _ = scene_view
+    line = ("line", ((0, 0, 0), (1, 0, 0)), "accent", 2.0, "")
+    arrow = ("arrow", ((0, 0, 0), (0, 0.5, 0)), "state.warning", 2.0, "")
+    vp.set_draws([line, arrow])
+    first = list(vp.draw_actors)
+    n_actors = len(vp.plotter.renderer.actors)
+    moved = ("line", ((0, 0, 0), (2, 0, 0)), "accent", 2.0, "")
+    vp.set_draws([moved, arrow])
+    assert vp.draw_actors == first
+    assert len(vp.plotter.renderer.actors) == n_actors
+    assert vp.draw_meshes[0].bounds[1] == 2.0
+    vp.set_draws([moved])
+    assert vp.draw_actors == first[:1] and not first[1].GetVisibility()
+
+
 def test_point_clouds_and_ellipsoids_render(scene_view):
     """VP-08 / VP-09: a cloud keeps all its points; an ellipsoid's shell spans its semi-axes."""
     vp, _ = scene_view

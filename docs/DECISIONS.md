@@ -1542,3 +1542,15 @@ docks, PySide6 6.12.0); reordering the tabify calls only moves the strays to the
 and a save/restore round trip adds more. `MainWindow.hide_stray_tab_bars()` runs after show and
 after Reset Layout: a real group's tab bar touches its current dock, a stray one doesn't, so
 strays are hidden. Remove when a Qt release fixes it (test: `test_no_stray_dock_tab_bars`).
+
+**D-168 — Debug draws reuse their actors; the live plot cursor moves with the plot data (/away
+2026-12-03).** Profiling the Drone Delivery template live (GTX 1050 Ti, i7-10700K) showed
+`set_draws` removing and re-adding every debug-draw actor each tick (~16 ms of a ~37 ms tick,
+incl. a new `pv.Arrow` and matplotlib colour parsing per arrow). Now one actor per style slot
+(line width, point size, cloud, ellipsoid colour) is kept and its mesh swapped in place, as the
+trails already do (D-140); unused slots are hidden; labels are still rebuilt. Arrows come from
+one cached unit arrow (same shape as `pv.Arrow`, tested), colours from a cache. `set_draws`
+fell to ~5 ms; the template's viewport went from 25.9 to 35.4 fps with no plots open. The live
+time cursor in the plots now moves at PLOT_FPS with the data instead of every tick (scrubbing is
+unchanged). Remaining per-frame costs: plot repaint with axes ~15 ms when time plots are open
+(pyqtgraph AxisItem), VTK's ~6 ms fixed render floor (context switches, not scene size).

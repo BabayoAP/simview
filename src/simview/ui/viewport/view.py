@@ -12,6 +12,7 @@ from __future__ import annotations
 import time
 import weakref
 from dataclasses import replace
+from functools import cache
 from pathlib import Path
 from typing import Any
 
@@ -52,6 +53,33 @@ def _gizmo_scale(actor: Any) -> float:
 
 
 _UNIT_SPHERE = pv.Sphere(radius=1.0, theta_resolution=24, phi_resolution=16)
+
+
+_UNIT_ARROW = pv.Arrow()  # along +x from the origin, length 1
+
+
+@cache
+def _rgb(color: str) -> tuple[int, int, int]:
+    """A color name or hex as 0-255 RGB (cached: pv.Color goes through matplotlib)."""
+    return tuple(pv.Color(color).int_rgb)  # type: ignore[return-value]
+
+
+def _arrow(a: np.ndarray, b: np.ndarray, color: str) -> pv.PolyData | None:
+    """pv.Arrow(start=a, direction=b - a, scale=|b - a|), from a cached unit arrow."""
+    d = np.asarray(b, dtype=float) - np.asarray(a, dtype=float)
+    length = float(np.linalg.norm(d))
+    if length <= 0:
+        return None
+    x = d / length
+    helper = np.array([0.0, 0.0, 1.0]) if abs(x[2]) < 0.9 else np.array([0.0, 1.0, 0.0])
+    y = np.cross(helper, x)
+    y /= np.linalg.norm(y)
+    z = np.cross(x, y)
+    rot = np.column_stack([x, y, z])
+    arrow = _UNIT_ARROW.copy()
+    arrow.points = (_UNIT_ARROW.points * length) @ rot.T + np.asarray(a, dtype=float)
+    arrow.point_data["rgb"] = np.tile(np.array(_rgb(color), np.uint8), (arrow.n_points, 1))
+    return arrow
 
 
 def _group(items: list[Any], key: Any) -> dict[Any, list[Any]]:
@@ -131,6 +159,8 @@ class Viewport(QWidget):
         # The batched meshes behind draw_actors, in the same order. VTK may swap a mapper's
         # input for its own (macOS draws wide lines another way), so this is the record.
         self.draw_meshes: list[pv.PolyData] = []
+        self._draw_slots: dict[Any, Any] = {}  # style slot -> reused actor (set_draws)
+        self._label_actors: list[Any] = []
         self.body_widget: Any = None
         self.dragging: str | None = None
         self.selection: str | None = None
@@ -586,65 +616,57 @@ class Viewport(QWidget):
         actor.SetVisibility(True)
 
     def set_draws(self, draws: list[tuple]) -> None:
-        """VP-07: replace the debug draws."""
+        """VP-07: replace the debug draws.
+
+        Batched: one actor per line width / point size / label style, not one per draw. The
+        actor of each style slot is kept and its mesh swapped in place (like the trails, D-140),
+        so a controller that draws every tick doesn't add and remove VTK actors 60 times a
+        second; slots that a frame doesn't use are hidden. Labels are rebuilt (text actors)."""
         p = self.plotter
-        for a in self.draw_actors:
+        for a in self._label_actors:
             p.remove_actor(a, render=False)  # one render per frame, by the caller
+        self._label_actors = []
         self.draw_actors = []
         self.draw_meshes = []
+        used: set[Any] = set()
         g = model.draw_geometry(draws, self.theme)
-        # Batched: one actor per line width / point size / label style, not one per draw, so a
-        # controller that draws every tick stays cheap.
         common = {"pickable": False, "lighting": False, "reset_camera": False, "render": False}
+
+        def put(slot: Any, mesh: pv.PolyData, **kw: Any) -> None:
+            actor = self._draw_slots.get(slot)
+            if actor is None:
+                actor = self._draw_slots[slot] = p.add_mesh(mesh, **kw)
+            else:
+                actor.mapper.SetInputData(mesh)
+            actor.SetVisibility(True)
+            used.add(slot)
+            self.draw_meshes.append(mesh)
+            self.draw_actors.append(actor)
+
         for width, items in _group(g.lines, key=lambda d: d[3]).items():
             pts = np.array([q for a, b, _c, _w in items for q in (a, b)], dtype=float)
-            lines = np.hstack([[2, 2 * i, 2 * i + 1] for i in range(len(items))])
-            poly = pv.PolyData(pts, lines=lines)
-            poly.cell_data["rgb"] = np.array([pv.Color(c).int_rgb for _a, _b, c, _w in items])
-            self.draw_meshes.append(poly)
-            self.draw_actors.append(
-                p.add_mesh(poly, scalars="rgb", rgb=True, line_width=width, **common)
-            )
-        arrows = []
-        for a, b, color in g.arrows:
-            length = float(np.linalg.norm(b - a))
-            if length > 0:
-                arrow = pv.Arrow(start=a, direction=b - a, scale=length)
-                arrow.point_data["rgb"] = np.tile(pv.Color(color).int_rgb, (arrow.n_points, 1))
-                arrows.append(arrow)
+            lines = np.empty((len(items), 3), dtype=np.int64)
+            lines[:, 0] = 2
+            lines[:, 1] = np.arange(0, 2 * len(items), 2)
+            lines[:, 2] = lines[:, 1] + 1
+            poly = pv.PolyData(pts, lines=lines.ravel())
+            poly.cell_data["rgb"] = np.array([_rgb(c) for _a, _b, c, _w in items], np.uint8)
+            put(("lines", width), poly, scalars="rgb", rgb=True, line_width=width, **common)
+        arrows = [_arrow(a, b, color) for a, b, color in g.arrows]
+        arrows = [a for a in arrows if a is not None]
         if arrows:
             merged = arrows[0].merge(arrows[1:]) if len(arrows) > 1 else arrows[0]
-            self.draw_meshes.append(merged)
-            self.draw_actors.append(
-                p.add_mesh(
-                    merged,
-                    scalars="rgb",
-                    rgb=True,
-                    pickable=False,
-                    reset_camera=False,
-                    render=False,
-                )
-            )
+            put(("arrows",), merged, scalars="rgb", rgb=True, pickable=False,
+                reset_camera=False, render=False)  # fmt: skip
         for size, items in _group(g.points, key=lambda d: d[2]).items():
             cloud = pv.PolyData(np.array([pt for pt, _c, _s in items], dtype=float))
-            cloud.point_data["rgb"] = np.array([pv.Color(c).int_rgb for _p, c, _s in items])
-            self.draw_meshes.append(cloud)
-            self.draw_actors.append(
-                p.add_mesh(
-                    cloud,
-                    scalars="rgb",
-                    rgb=True,
-                    point_size=size,
-                    render_points_as_spheres=True,
-                    **common,
-                )
-            )
-        for pts, color, size in g.clouds:  # VP-08: one actor per cloud, plain GL points
+            cloud.point_data["rgb"] = np.array([_rgb(c) for _p, c, _s in items], np.uint8)
+            put(("points", size), cloud, scalars="rgb", rgb=True, point_size=size,
+                render_points_as_spheres=True, **common)  # fmt: skip
+        for i, (pts, color, size) in enumerate(g.clouds):  # VP-08: one actor per cloud
             cloud = pv.PolyData(np.ascontiguousarray(pts, dtype=np.float32))
-            self.draw_meshes.append(cloud)
-            self.draw_actors.append(
-                p.add_mesh(cloud, color=color, point_size=size, style="points", **common)
-            )
+            put(("cloud", i, color, size), cloud, color=color, point_size=size,
+                style="points", **common)  # fmt: skip
         for color, items in _group(g.ellipsoids, key=lambda d: d[2]).items():  # VP-09
             shells = []
             for center, axes, _c in items:
@@ -652,32 +674,27 @@ class Viewport(QWidget):
                 shell.points = _UNIT_SPHERE.points @ axes.T + center
                 shells.append(shell)
             merged = shells[0].merge(shells[1:]) if len(shells) > 1 else shells[0]
-            self.draw_meshes.append(merged)
-            self.draw_actors.append(
-                p.add_mesh(
-                    merged,
-                    color=color,
-                    opacity=tokens.ELLIPSOID_OPACITY,
-                    pickable=False,
-                    reset_camera=False,
-                    render=False,
-                )
-            )
+            put(("ellipsoids", color), merged, color=color, opacity=tokens.ELLIPSOID_OPACITY,
+                pickable=False, reset_camera=False, render=False)  # fmt: skip
+        for slot, actor in self._draw_slots.items():
+            if slot not in used:
+                actor.SetVisibility(False)
         for (color, size), items in _group(g.labels, key=lambda d: (d[2], d[3])).items():
-            self.draw_meshes.append(pv.PolyData(np.array([pt for pt, *_ in items], dtype=float)))
-            self.draw_actors.append(
-                p.add_point_labels(
-                    np.array([pt for pt, *_ in items], dtype=float),
-                    [text for _p, text, *_ in items],
-                    text_color=color,
-                    font_size=int(size),
-                    shape=None,
-                    show_points=False,
-                    always_visible=True,
-                    reset_camera=False,
-                    render=False,
-                )
+            pts = np.array([pt for pt, *_ in items], dtype=float)
+            actor = p.add_point_labels(
+                pts,
+                [text for _p, text, *_ in items],
+                text_color=color,
+                font_size=int(size),
+                shape=None,
+                show_points=False,
+                always_visible=True,
+                reset_camera=False,
+                render=False,
             )
+            self._label_actors.append(actor)
+            self.draw_meshes.append(pv.PolyData(pts))
+            self.draw_actors.append(actor)
 
     def _update_hud(self) -> None:
         now = time.monotonic()
