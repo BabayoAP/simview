@@ -103,6 +103,9 @@ HAIRLINE: Final = 1
 SLIDER_GROOVE: Final = 4  # px, slider track (timeline scrubber, inspector sliders)
 SLIDER_HANDLE: Final = 12  # px, slider knob
 FOCUS_RING: Final = 2
+SCROLLBAR: Final = 10  # px, scroll bar thickness (a thin, rounded handle; no arrow buttons)
+SCROLLBAR_HANDLE_MIN: Final = 24  # px, shortest handle, so long lists stay grabbable
+PROGRESS_HEIGHT: Final = 6  # px, progress bars (jobs, sweeps)
 
 # Layout (px), default Simulate workspace (§7.4).
 WINDOW_DEFAULT: Final = (1440, 900)

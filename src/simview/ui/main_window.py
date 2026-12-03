@@ -68,7 +68,8 @@ DOCKS: tuple[tuple[str, str, Qt.DockWidgetArea], ...] = (
     ("signals", "Signals", Qt.DockWidgetArea.LeftDockWidgetArea),
     ("inspector", "Inspector", Qt.DockWidgetArea.RightDockWidgetArea),
     ("workspace", "Workspace", Qt.DockWidgetArea.RightDockWidgetArea),
-    ("robustness", "Faults & Variations", Qt.DockWidgetArea.RightDockWidgetArea),
+    # "&&": dock titles show mnemonics, so a single "&" vanished ("Faults Variations").
+    ("robustness", "Faults && Variations", Qt.DockWidgetArea.RightDockWidgetArea),
     ("timeline", "Timeline", Qt.DockWidgetArea.BottomDockWidgetArea),
     ("plots", "Plots", Qt.DockWidgetArea.BottomDockWidgetArea),
     ("console", "Console / Editor", Qt.DockWidgetArea.BottomDockWidgetArea),

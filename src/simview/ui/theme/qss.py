@@ -209,6 +209,10 @@ QTabBar::tab {{
     color: {c["text.secondary"]};
     border-bottom: {t.FOCUS_RING}px solid transparent;
 }}
+QMainWindow > QTabBar {{
+    qproperty-elideMode: ElideNone;
+    qproperty-usesScrollButtons: true;
+}}
 QMainWindow > QTabBar::tab {{
     padding: {t.SPACING[1]}px {t.SPACING[1]}px;
 }}
@@ -254,6 +258,139 @@ QSlider::handle:horizontal:hover, QSlider::handle:horizontal:pressed {{
 }}
 QSlider::sub-page:horizontal:disabled {{
     background: {c["text.secondary"]};
+}}
+QScrollBar:vertical {{
+    background: transparent;
+    width: {t.SCROLLBAR}px;
+    margin: 0;
+}}
+QScrollBar:horizontal {{
+    background: transparent;
+    height: {t.SCROLLBAR}px;
+    margin: 0;
+}}
+QScrollBar::handle:vertical, QScrollBar::handle:horizontal {{
+    background: {c["border.subtle"]};
+    border: {t.FOCUS_RING}px solid transparent;
+    border-radius: {t.SCROLLBAR // 2}px;
+}}
+QScrollBar::handle:vertical {{
+    min-height: {t.SCROLLBAR_HANDLE_MIN}px;
+}}
+QScrollBar::handle:horizontal {{
+    min-width: {t.SCROLLBAR_HANDLE_MIN}px;
+}}
+QScrollBar::handle:hover, QScrollBar::handle:pressed {{
+    background: {c["text.secondary"]};
+}}
+QScrollBar::add-line, QScrollBar::sub-line {{
+    width: 0;
+    height: 0;
+    border: none;
+    background: none;
+}}
+QScrollBar::add-page, QScrollBar::sub-page {{
+    background: none;
+}}
+QAbstractScrollArea::corner {{
+    background: transparent;
+}}
+QHeaderView {{
+    background: {c["bg.panel"]};
+}}
+QHeaderView::section {{
+    background: {c["bg.panel"]};
+    color: {c["text.secondary"]};
+    font-size: {t.FONT_SIZE["secondary"]}px;
+    padding: {t.SPACING[0]}px {t.SPACING[1]}px;
+    border: none;
+    border-bottom: {t.HAIRLINE}px solid {c["border.subtle"]};
+}}
+QHeaderView::section:vertical {{
+    border-bottom: none;
+    border-right: {t.HAIRLINE}px solid {c["border.subtle"]};
+}}
+QTableView, QTreeView, QTreeWidget, QTableWidget {{
+    background: {c["bg.panel"]};
+    alternate-background-color: {c["bg.elevated"]};
+    gridline-color: {c["border.subtle"]};
+    border: none;
+    selection-background-color: {c["accent.fill"]};
+    selection-color: {on_accent};
+}}
+QSpinBox, QDoubleSpinBox {{
+    min-height: {t.CONTROL_HEIGHT - 2 * t.FOCUS_RING}px;
+    padding: 0 {t.SPACING[0]}px;
+    border-radius: {t.RADIUS_CONTROL}px;
+    border: {t.FOCUS_RING}px solid {c["border.subtle"]};
+    background: {c["bg.app"]};
+    selection-background-color: {c["accent.fill"]};
+    selection-color: {on_accent};
+}}
+QSpinBox:focus, QDoubleSpinBox:focus {{
+    border-color: {c["accent"]};
+}}
+QProgressBar {{
+    max-height: {t.PROGRESS_HEIGHT}px;
+    border: none;
+    border-radius: {t.PROGRESS_HEIGHT // 2}px;
+    background: {c["border.subtle"]};
+    text-align: center;
+    font-size: {t.FONT_SIZE["caption"]}px;
+}}
+QProgressBar::chunk {{
+    background: {c["accent"]};
+    border-radius: {t.PROGRESS_HEIGHT // 2}px;
+}}
+QSplitter::handle {{
+    background: {c["border.subtle"]};
+}}
+QSplitter::handle:horizontal {{
+    width: {t.HAIRLINE}px;
+}}
+QSplitter::handle:vertical {{
+    height: {t.HAIRLINE}px;
+}}
+QToolTip {{
+    background: {c["bg.elevated"]};
+    color: {c["text.primary"]};
+    border: {t.HAIRLINE}px solid {c["border.subtle"]};
+    border-radius: {t.RADIUS_CONTROL}px;
+    padding: {t.SPACING[0]}px {t.SPACING[1]}px;
+    font-size: {t.FONT_SIZE["secondary"]}px;
+}}
+QMenu {{
+    border: {t.HAIRLINE}px solid {c["border.subtle"]};
+    padding: {t.SPACING[0]}px;
+}}
+QMenu::item {{
+    padding: {t.SPACING[0]}px {t.SPACING[3]}px {t.SPACING[0]}px {t.SPACING[2]}px;
+    border-radius: {t.RADIUS_CONTROL - 2}px;
+}}
+QMenu::separator {{
+    height: {t.HAIRLINE}px;
+    background: {c["border.subtle"]};
+    margin: {t.SPACING[0]}px {t.SPACING[1]}px;
+}}
+QMenuBar::item {{
+    padding: {t.SPACING[0]}px {t.SPACING[1]}px;
+    background: transparent;
+    border-radius: {t.RADIUS_CONTROL - 2}px;
+}}
+QMenuBar::item:selected {{
+    background: {c["bg.panel"]};
+}}
+QTabBar QToolButton {{
+    background: {c["bg.panel"]};
+    border: none;
+}}
+QPushButton:disabled, QToolButton:disabled, QLabel:disabled, QLineEdit:disabled,
+QComboBox:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled, QCheckBox:disabled {{
+    color: {c["text.secondary"]};
+}}
+QPushButton[primary="true"]:disabled {{
+    background: {c["border.subtle"]};
+    border-color: {c["border.subtle"]};
 }}
 QStatusBar {{
     background: {c["bg.panel"]};

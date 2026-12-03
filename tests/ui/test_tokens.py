@@ -164,3 +164,28 @@ def test_code_styles_come_from_tokens(theme):
     allowed = {c.upper() for c in (*tokens.SYNTAX[theme].values(), *tokens.COLORS[theme].values())}
     assert colors <= allowed
     assert tokens.COLORS[theme]["state.error"] in console_stylesheet(theme)
+
+
+@pytest.mark.parametrize("theme", ["dark", "light"])
+def test_native_fallback_widgets_are_styled(theme):
+    # /away 2026-12-03 design pass: these widgets fell back to the OS look (thick native
+    # scroll bars, raised table headers, square tooltips and menus).
+    qss = build_qss(theme)
+    for selector in (
+        "QScrollBar:vertical",
+        "QHeaderView::section",
+        "QToolTip",
+        "QMenu::item",
+        "QSpinBox, QDoubleSpinBox",
+        "QProgressBar::chunk",
+        "QSplitter::handle",
+    ):
+        assert selector + " {" in qss, selector
+    assert "qproperty-elideMode: ElideNone" in qss  # dock tabs scroll instead of "Ru..."
+
+
+def test_dock_title_ampersand_is_escaped():
+    from simview.ui.main_window import DOCKS
+
+    titles = [title for _name, title, _area in DOCKS]
+    assert all("&" not in t.replace("&&", "") for t in titles)
