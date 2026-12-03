@@ -5,6 +5,11 @@ if "SIMVIEW_RUNS" not in os.environ:  # runs the app saves go to a temp folder, 
     import tempfile
 
     os.environ["SIMVIEW_RUNS"] = tempfile.mkdtemp(prefix="simview-runs-")
+for _var, _prefix in (("SIMVIEW_RECOVERY", "simview-recovery-"), ("SIMVIEW_JOBS", "simview-jobs-")):
+    if _var not in os.environ:  # autosave and jobs (IR-02, IR-07) stay out of the user's folders
+        import tempfile
+
+        os.environ[_var] = tempfile.mkdtemp(prefix=_prefix)
 
 import pytest  # noqa: E402
 from qtpy.QtCore import QEvent, QSettings  # noqa: E402

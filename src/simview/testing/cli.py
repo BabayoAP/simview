@@ -45,7 +45,13 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     out = args.out or Path("runs") / f"test-{slug(suite.name)}-{time.strftime('%Y%m%d-%H%M%S')}"
 
+    from simview.runner import progress
+
+    finished = [0]
+
     def show(case: CaseResult) -> None:
+        finished[0] += 1
+        progress.report(finished[0], 0, "cases")  # IR-07: a count (the total is unknown)
         if args.quiet:
             return
         mark = "ok  " if case.status == PASSED else case.status.upper()

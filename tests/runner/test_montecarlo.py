@@ -176,3 +176,50 @@ def test_drone_delivery_template_sweeps(tmp_path):
     assert np.all(res.ok), res["error"]
     np.testing.assert_array_equal(res["params.gust"], [0.5, 3.0])
     assert list(res["delivered"]) == [0.0, 0.0]
+
+
+def test_interrupted_sweep_resumes_without_repeating_trials(scene_file, tmp_path):
+    """IR-07: a sweep killed part way resumes from its journal; done trials aren't rerun."""
+    import json
+
+    out = tmp_path / "sw"
+    full = sv.sweep(scene_file, 0.3, params={"k": sv.Uniform(2, 6)}, trials=6, workers=0, out=out)
+    lines = (out / "trials.jsonl").read_text().splitlines()
+    assert len(lines) == 6
+    # simulate a kill after 4 trials: the journal keeps 4 lines (the last one cut short)
+    (out / "trials.jsonl").write_text("\n".join(lines[:4]) + "\n" + lines[4][:10])
+    ran: list[int] = []
+    res = sv.sweep(
+        scene_file,
+        0.3,
+        params={"k": sv.Uniform(2, 6)},
+        trials=6,
+        workers=0,
+        out=out,
+        resume=True,
+        on_trial=lambda d, n, row: ran.append(row["trial"]),
+    )
+    assert ran == [4, 5]  # only the trials the journal didn't hold
+    assert len(res) == 6
+    np.testing.assert_array_equal(res["final_x"], full["final_x"])
+    assert len((out / "trials.jsonl").read_text().splitlines()) == 6  # cut line dropped
+    with pytest.raises(ValueError, match="different sweep"):
+        sv.sweep(scene_file, 0.3, trials=3, workers=0, out=out, resume=True)
+    assert json.loads((out / "plan.json").read_text())["duration"] == 0.3
+
+
+def test_sweep_cli_runs_and_reports_progress(scene_file, tmp_path, monkeypatch, capsys):
+    from simview.cli import main
+    from simview.runner import progress
+
+    prog = tmp_path / "progress.json"
+    monkeypatch.setenv(progress.ENV, str(prog))
+    out = tmp_path / "cli"
+    code = main(
+        ["sweep", str(scene_file), "--duration", "0.2", "--trials", "3", "--workers", "0",
+         "--param", "k=uniform(2, 6)", "--out", str(out)]
+    )  # fmt: skip
+    assert code == 0
+    assert "[3/3] ok" in capsys.readouterr().out
+    assert progress.read(prog)["done"] == 3
+    assert main(["sweep", str(scene_file), "--duration", "1", "--param", "k"]) == 2

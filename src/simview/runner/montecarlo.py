@@ -39,6 +39,8 @@ import pyarrow.parquet as pq
 META_KEY = b"simview.sweep"
 RESULTS_NAME = "results.parquet"
 MANIFEST_NAME = "manifest.json"
+JOURNAL_NAME = "trials.jsonl"  # one finished trial per line, so a sweep can resume (IR-07)
+PLAN_NAME = "plan.json"
 
 
 # Distributions live in core (SR-01 samples them at run start); re-exported here.
@@ -186,6 +188,14 @@ class SweepResults:
         )
 
 
+def _jsonable(v: Any) -> Any:  # noqa: ANN401
+    if isinstance(v, np.generic):
+        return v.item()
+    if isinstance(v, np.ndarray):
+        return v.tolist()
+    return str(v)
+
+
 def _default_out() -> Path:
     stamp = time.strftime("%Y%m%d-%H%M%S")
     path = Path("runs") / f"sweep-{stamp}"
@@ -229,6 +239,7 @@ def sweep(
     out: str | Path | None = None,
     on_trial: Callable[[int, int, dict[str, Any]], None] | None = None,
     variations: Mapping[str, Any] | None = None,
+    resume: bool = False,
 ) -> SweepResults:
     """Run `scene` (a scene file) once per trial and return the results table (SE-08).
 
@@ -241,7 +252,8 @@ def sweep(
     total, row)` is called as each trial finishes. Results go to `out` (default
     `runs/sweep-<time>/`) as `results.parquet`. `variations`: randomizations and faults as
     data, `{"randomize": {...}, "faults": [...]}`, added to every trial's scene (SR-01/02);
-    each trial draws its own from its seed."""
+    each trial draws its own from its seed. `resume=True` continues an interrupted sweep in
+    `out`: trials already in its journal are kept, not run again (the plan must match)."""
     path = Path(scene).resolve()
     if not path.is_file():
         raise FileNotFoundError(f"no scene file {path}")
@@ -256,8 +268,44 @@ def sweep(
         names, extra = [], dict(metrics)
     else:
         names = list(metrics)
+    if resume and out is None:
+        raise ValueError("resume needs the interrupted sweep's `out` folder")
     out_dir = Path(out) if out is not None else _default_out()
     out_dir.mkdir(parents=True, exist_ok=True)
+    plan_key = {
+        "scene": str(path),
+        "duration": float(duration),
+        "seed": seed,
+        "plan": plan,
+        "variations": variations,
+    }
+    plan_text = json.dumps(plan_key, sort_keys=True, default=str)
+    journal = out_dir / JOURNAL_NAME
+    finished: dict[int, dict[str, Any]] = {}
+    if resume and journal.exists():
+        saved = (
+            (out_dir / PLAN_NAME).read_text(encoding="utf-8")
+            if (out_dir / PLAN_NAME).exists()
+            else ""
+        )
+        if saved != plan_text:
+            raise ValueError(
+                f"{out_dir} holds a different sweep; can't resume it with these settings"
+            )
+        for line in journal.read_text(encoding="utf-8").splitlines():
+            try:
+                row = json.loads(line)
+            except ValueError:
+                continue  # a line cut short by the interruption
+            finished[int(row["trial"])] = row
+        # rewrite it clean, so a line cut short by the kill can't swallow the next one
+        journal.write_text(
+            "".join(json.dumps(r, default=_jsonable) + "\n" for r in finished.values()),
+            encoding="utf-8",
+        )
+    else:
+        journal.unlink(missing_ok=True)
+    (out_dir / PLAN_NAME).write_text(plan_text, encoding="utf-8")
     specs = [
         TrialSpec(
             index=i,
@@ -275,19 +323,27 @@ def sweep(
     ]
     n_workers = min(os.cpu_count() or 1, len(specs)) if workers is None else int(workers)
     start = time.perf_counter()
-    rows: list[dict[str, Any]] = []
+    rows: list[dict[str, Any]] = list(finished.values())
+    todo = [s for s in specs if s.index not in finished]
+    from simview.runner.progress import report
+
+    report(len(rows), len(specs), "trials")
 
     def done(row: dict[str, Any]) -> None:
         rows.append(row)
+        with journal.open("a", encoding="utf-8") as f:
+            f.write(json.dumps(row, default=_jsonable) + "\n")
+        report(len(rows), len(specs), "trials")
         if on_trial is not None:
             on_trial(len(rows), len(specs), row)
 
-    if n_workers <= 0:
-        for spec in specs:
+    if n_workers <= 0 or not todo:
+        for spec in todo:
             done(run_trial(spec))
     else:
+        n_workers = min(n_workers, len(todo))
         with ProcessPoolExecutor(n_workers, mp_context=get_context("spawn")) as pool:
-            futures = [pool.submit(run_trial, spec) for spec in specs]
+            futures = [pool.submit(run_trial, spec) for spec in todo]
             for fut in as_completed(futures):
                 done(fut.result())
     rows.sort(key=lambda r: r["trial"])

@@ -299,6 +299,20 @@ class EditorPanel(QWidget):
         self._show_name()
         self.file_changed.emit(self.path)
 
+    def restore(self, text: str, path: str | Path | None) -> None:
+        """IR-02: show recovered text as unsaved changes to `path` (or a new script)."""
+        self.path = Path(path) if path else None
+        self.editor.setPlainText(text)
+        self.editor.document().setModified(True)
+        self._show_name()
+        self.file_changed.emit(self.path)
+
+    @property
+    def unsaved(self) -> bool:
+        return self.editor.document().isModified() and (
+            self.path is not None or bool(self.editor.toPlainText().strip())
+        )
+
     def save(self) -> bool:
         if self.path is None:
             path, _ = QFileDialog.getSaveFileName(self, "Save Script", "", "Python (*.py)")

@@ -19,7 +19,8 @@ Decisions made along the way are in [DECISIONS.md](DECISIONS.md). Newest last.
 | M10: Polish + hero demo | ✅ Approved 2026-11-22, merged into `main` (PR #4) | `m10-polish-demo` | NF-01–NF-09, TB-01, TB-02, DS-11 |
 | M11: Vision world model (PRD 1.4) | ✅ Approved 2026-11-22, merged into `main` (PR #5) | `m11-vision-world-model` | VW-01–VW-11 |
 | M12: Scenario tests + reproducibility (PRD 1.5) | ✅ Approved 2026-11-22, merged into `main` (PR #6) | `m12-scenario-tests` | ST-01–ST-03, RP-01, RP-02 |
-| M13: Randomization + faults (PRD 1.6) | Built 2026-12-01, awaiting approval | `m13-randomization-faults` | SR-01, SR-02, MO-02 |
+| M13: Randomization + faults (PRD 1.6) | ✅ Approved 2026-12-01, merged into `main` (PR #8) | `m13-randomization-faults` | SR-01, SR-02, MO-02 (live check pending) |
+| M14: Ease of use (PRD 1.7) | Built 2026-12-01, awaiting approval (PR #9) | `m14-ease-of-use` | IR-02, IR-05, IR-07, IR-09, DA-08 |
 
 ## M1: Skeleton + design system
 
@@ -614,7 +615,7 @@ command and the Python API. No new dependencies (stdlib `tomllib`, `xml`, `hashl
 - Hero demo checks run as a suite ✅ (finding above)
 - Tests: 677 pass (offline, 23 skipped), lint clean. Viewport untouched (no GL rerun needed).
 
-## M13: Randomization + faults (PRD 1.6, built 2026-12-01, awaiting approval)
+## M13: Randomization + faults (PRD 1.6, approved 2026-12-01)
 
 Branch `m13-randomization-faults` (off `main` after PR #7), PR #8. Owner's direction (D-148): more
 functionality and ease of use, toward industry software, so everything here works without
@@ -666,6 +667,54 @@ writing Python: suite TOML, the command line, and a new GUI panel. No new depend
 - Tests: 713 pass (offline, 23 skipped) + 19 GL tests on the Mac display, lint clean. Coverage
   of the new core modules: `variation.py` 88 %, `distributions.py` 77 %.
 
+## M14: Ease of use (PRD 1.7, built 2026-12-01, awaiting approval)
+
+Branch `m14-ease-of-use` (off `main` after PR #8). The owner approved PRD 1.7 and every default
+(D-154), with three target groups: individuals, educational organizations and engineering teams.
+M14 is what a new user feels in the first hour. Everything works without Python; no new
+dependencies.
+
+- IR-02 autosave and recovery (D-155): unsaved scripts and diagrams autosaved 2 s after an edit
+  and every 60 s; after a crash or kill the next start offers them back with a diff; declining
+  clears them.
+- IR-05 plot measurements (D-156): cursors A/B with Δt, Δy, min, max, mean, RMS; pinned data
+  tips and notes saved with the run (`<run>.notes.json`).
+- DA-08 compare runs on one plot (D-157): Runs → *Plot* draws other runs dashed on the time plots.
+- IR-07 job manager (D-158): new Jobs panel (sweeps, suites, long runs in the background,
+  progress/ETA, cancel, re-run, resume), a no-code Sweep dialog, and `simview sweep` with
+  `--resume`; sweeps keep a journal so an interrupted one continues where it stopped.
+- IR-09 help (D-159, D-160): F1 help for every panel and block, tooltips with shortcuts on every
+  action, Plots/Jobs/Help menus, and a five-step guided first run.
+
+### M14 requirement mapping
+
+- IR-02 ✅ `tests/ui/test_recovery.py`: a real SimView process is killed with SIGKILL mid-edit;
+  the restart restores the script and the diagram as unsaved changes (files untouched);
+  declining restores nothing and removes the copy; nothing is written when nothing is unsaved.
+- IR-05 ✅ `tests/analysis/test_measure.py` + `tests/ui/test_plots.py`: on a step response the
+  cursors read the rise time within one sample of `step_info`; stats match NumPy; tips and
+  notes survive save and reopen and show on every plot of the run.
+- DA-08 ✅ `tests/ui/test_plots.py::test_other_runs_overlay_dashed_on_time_plots`.
+- IR-07 ✅ `tests/runner/test_jobs.py`: cancelling a 200-trial sweep returns in < 2 s with the
+  whole process group gone; after SIGKILL of the job, a restarted manager marks it interrupted
+  and the resume finishes all 40 trials, each exactly once, none of them rerun;
+  `tests/runner/test_montecarlo.py` (journal, cut-short line, plan check, `simview sweep`);
+  `tests/ui/test_jobs_panel.py` (panel, dialog, resume banner).
+- IR-09 ✅ `tests/ui/test_help.py`: every panel (13 docks + 3D view + diagram) and all 22 block
+  types reach a help page through F1's focus walk; every link resolves; every action's tooltip
+  carries its shortcut; the guided run completes on the UC-2 template (load → run → plot → GPS
+  outage + Apply → compare with the earlier run); skipping it stores `tour/done`.
+- GUI (manual check, §0 rule 5): screenshots of the measured plot (cursors, tip, note, overlay),
+  Jobs panel, Sweep dialog, help window and tour card in both themes checked. Fixed from them:
+  finished jobs showed a full blue bar (now a text count, bars only while running), tip and note
+  text now use the caption mono font, an `&` shown as a mnemonic underline, help text margins.
+  Seen, not from M14 (identical on `main`): a stray "Console / Editor | Runs" tab strip inside
+  the Plots dock in *offscreen* renders; not checked on a real display yet.
+  Not checked by a person at the mouse: dragging the cursors, F1 from each panel, the tour.
+- Tests: 739 pass (offline, 23 skipped) + 19 GL tests on the Mac display, lint clean. Windows
+  job cancel (`taskkill /T`) and the SIGKILL tests are POSIX-only here; CI covers Windows for
+  the rest.
+
 ## Next
 
 1. M10 (PR #4), M11 (PR #5) and M12 (PR #6) approved 2026-11-22 and merged into `main`, CI
@@ -675,8 +724,9 @@ writing Python: suite TOML, the command line, and a new GUI panel. No new depend
    suite 8/8 and a 32-sample run 32/32. The Mac NF-02/NF-03 rerun is done (2026-12-01):
    every NF target passes on the reference hardware (table under M10 part 1).
    **M1–M12 are complete.** The owner took every default (D-148): M13 (SR-01, SR-02, MO-02)
-   is built on `m13-randomization-faults`, **awaiting approval**; open item: the MO-02 live
-   acceptance run on a quiet machine. PRD 1.7 draft (industry readiness) proposed, see
-   `QUESTIONS_FOR_TOMORROW.md`.
+   was approved and merged (PR #8). PRD 1.7 approved (D-154). **M14 (ease of use) is built**
+   on `m14-ease-of-use`, awaiting approval; then M15 = IR-04 scene builder + IR-06 named
+   configurations. Open item: the MO-02 live acceptance run on a quiet machine (still busy
+   2026-12-01). See `QUESTIONS_FOR_TOMORROW.md`.
 2. macOS GL CI: resolved. Every CI run since M10 (PRs #4–#6) is green on all jobs, including
    `gl (macos-latest)`; the exit-133 crash from M7 has not come back (checked 2026-12-01).

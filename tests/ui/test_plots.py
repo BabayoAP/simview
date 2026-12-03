@@ -219,3 +219,75 @@ def test_panel_toolbar_adds_plots(panel):
     data = [b for b in panel.findChildren(QToolButton) if b.text() == "Export data…"]
     data[0].click()
     assert got == [1]
+
+
+# -- IR-05 measurements and notes, DA-08 other runs on one plot ------------------------------
+def test_measure_cursors_read_rise_time_like_step_info(qapp):
+    from simview.analysis.step import step_info
+    from tests.analysis.test_measure import step_response
+
+    t, y = step_response(dt=0.01)
+    lay = RowLayout(("y",), ("m",), Layout.build(["drone"], [3], ["drone"], 0))
+    h = History(lay, 0.01)
+    h.append(np.column_stack([np.arange(len(t)), y, *([np.zeros(len(t))] * 3)]))
+    p = PlotPanel(lambda: None)
+    p.resize(800, 400)
+    p.set_history(h)
+    v = p.add_plot("time", ["y"])
+    v.toggle_measure(True)
+    assert v.measuring and v.tools["measure"].isChecked() and not v.measure_label.isHidden()
+    # drag A and B onto the 10 % and 90 % crossings (a hair off: they snap to samples)
+    v.set_measure(t[np.nonzero(y >= 0.1)[0][0]] + 0.003, t[np.nonzero(y >= 0.9)[0][0]] - 0.004)
+    m = v.measurements()["y"]
+    assert abs(m["dt"] - step_info(y, t)["rise_time"]) <= 0.01
+    assert "Δt" in v.measure_label.text() and "RMS" in v.measure_label.text()
+    v.toggle_measure(False)
+    assert v.measurements() == {}
+    p.close()
+
+
+def test_tips_and_notes_are_shared_and_saved_with_the_run(panel, tmp_path):
+    from simview.investigate.annotations import load_notes, save_notes
+
+    v = panel.add_plot("time", ["drone.x", "drone.z"])
+    w = panel.add_plot("time", ["drone.z"])
+    changed = []
+    panel.notes_changed.connect(lambda: changed.append(1))
+    h = panel.history
+    i = h.index_at(2.0)
+    tip = v.pin_tip(2.0, float(h.signal("drone.z")[i]))  # nearest trace by y
+    assert tip.signal == "drone.z" and tip.t == pytest.approx(h.time_of(i))
+    v.add_note(3.0, 0.5, "gust here")
+    assert changed == [1, 1]
+    assert len(w._note_items) == 3  # the other plot of drone.z shows the tip and the note
+    run = tmp_path / "r.parquet"
+    save_notes(run, panel.notes)
+    panel.set_notes(load_notes(run))  # reopened: shown again
+    assert [a.text for a in panel.notes.annotations] == ["gust here"]
+    assert len(v._note_items) == 3  # tip (dot + label) and the note
+    v.remove_note(panel.notes.annotations[0])
+    assert not panel.notes.annotations
+
+
+def test_other_runs_overlay_dashed_on_time_plots(panel, tmp_path):
+    from simview.investigate.runs import RunData, read_info
+    from simview.io.export import write_table
+
+    other = make_history(n=500)
+    path = tmp_path / "other.parquet"
+    write_table(other.table({"dt": 0.01}), path)
+    v = panel.add_plot("time", ["drone.x"])
+    panel.add_overlay("other", RunData(read_info(path)))
+    (key,) = v.overlay_curves
+    assert key == ("other", "drone.x")
+    curve = v.overlay_curves[key]
+    assert curve.opts["pen"].style() == Qt.PenStyle.DashLine
+    assert curve.color == v.curves["drone.x"].color  # same color as the trace it compares
+    x, _ = curve.getData()
+    assert x[-1] == pytest.approx(4.99)
+    later = panel.add_plot("time", ["drone.y"])  # new plots compare too
+    assert ("other", "drone.y") in later.overlay_curves
+    v.toggle_measure(True)
+    assert "drone.x · other" in v.measurements()
+    panel.clear_overlays()
+    assert not v.overlay_curves and not later.overlay_curves

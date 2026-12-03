@@ -20,6 +20,7 @@ from qtpy.QtWidgets import (
     QFileDialog,
     QFrame,
     QHBoxLayout,
+    QInputDialog,
     QLabel,
     QScrollArea,
     QSplitter,
@@ -29,6 +30,8 @@ from qtpy.QtWidgets import (
     QWidget,
 )
 
+from simview.analysis.measure import snap, window_stats
+from simview.investigate.annotations import Annotation, DataTip, RunNotes
 from simview.ui import theme
 from simview.ui.panels import EmptyState
 from simview.ui.plots.decimate import PeakCache, peak_decimate
@@ -102,12 +105,14 @@ class PlotView(QFrame):
     seek_time = Signal(float)  # clicked time
     selected = Signal(object)  # entity of a clicked trace (DS-06)
     closed = Signal()
+    notes_changed = Signal()  # IR-05: an annotation or data tip was added or removed
 
     def __init__(
         self,
         kind: str,
         entity_of: Callable[[str], str | None],
         parent: QWidget | None = None,
+        notes: RunNotes | None = None,
     ) -> None:
         super().__init__(parent)
         self.setObjectName("PlotView")
@@ -122,6 +127,12 @@ class PlotView(QFrame):
         self._peaks = PeakCache()
         self.cursor_index: int | None = None
         self.hover_index: int | None = None
+        # IR-05 measurements and DA-08 overlays (time plots)
+        self.notes = notes if notes is not None else RunNotes()
+        self.overlays: list[tuple[str, Any]] = []  # (label, RunData) of other runs
+        self.overlay_curves: dict[tuple[str, str], pg.PlotDataItem] = {}
+        self.mode: str | None = None  # None, "tip" (click pins a data tip) or "note"
+        self._note_items: list[Any] = []
 
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
@@ -141,17 +152,52 @@ class PlotView(QFrame):
         head.addWidget(self.title)
         head.addWidget(self.hint)
         head.addStretch(1)
-        for ic, tip, slot in (
-            ("image-down", "Export plot as PNG or SVG (light theme)", self._export_dialog),
-            ("x", "Close plot", self._close),
-        ):
+        self.tools: dict[str, QToolButton] = {}
+        tools: list[tuple[str, str, str, Callable[[], object], bool]] = []
+        if kind == "time":  # IR-05
+            tools += [
+                (
+                    "measure",
+                    "ruler",
+                    "Measure: two cursors with Δt, Δy, min, max, mean, RMS",
+                    self.toggle_measure,
+                    True,
+                ),
+                (
+                    "tip",
+                    "pin",
+                    "Pin data tips: click a trace (click a tip to remove it)",
+                    lambda: self._set_mode("tip"),
+                    True,
+                ),
+                (
+                    "note",
+                    "message-square-plus",
+                    "Add a note: click where it goes (click a note to remove it)",
+                    lambda: self._set_mode("note"),
+                    True,
+                ),
+            ]
+        tools += [
+            (
+                "export",
+                "image-down",
+                "Export plot as PNG or SVG (light theme)",
+                self._export_dialog,
+                False,
+            ),
+            ("close", "x", "Close plot", self._close, False),
+        ]
+        for key, ic, tip, slot, checkable in tools:
             b = QToolButton(self)
             b.setIcon(icon(ic))
             b.setIconSize(QSize(tokens.ICON_SIZE_TOOLBAR, tokens.ICON_SIZE_TOOLBAR))
             b.setToolTip(tip)
             b.setAutoRaise(True)
+            b.setCheckable(checkable)
             b.clicked.connect(lambda _c=False, f=slot: f())
             head.addWidget(b)
+            self.tools[key] = b
         lay.addLayout(head)
 
         existing = QApplication.topLevelWidgets()
@@ -171,11 +217,25 @@ class PlotView(QFrame):
             item.setZValue(10)
             self.plot.addItem(item, ignoreBounds=True)
             item.hide()
+        # IR-05: measurement cursors A and B (dragged; they snap to samples)
+        self.meas = [pg.InfiniteLine(angle=90, movable=True, label=n) for n in ("A", "B")]
+        for line in self.meas:
+            line.setZValue(11)
+            line.sigPositionChangeFinished.connect(self._snap_cursor)
+            line.sigPositionChanged.connect(self._measure)
+            self.plot.addItem(line, ignoreBounds=True)
+            line.hide()
         self.widget.dropped.connect(self.add_signals)
         self.widget.left.connect(self._hover_left)
         self.widget.scene().sigMouseMoved.connect(self._mouse_moved)
         self.widget.scene().sigMouseClicked.connect(self._mouse_clicked)
         lay.addWidget(self.widget, 1)
+        self.measure_label = QLabel(self)  # IR-05 readout, under the plot
+        self.measure_label.setProperty("role", "mono")
+        self.measure_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.measure_label.setContentsMargins(s[1], s[0], s[1], s[0])
+        self.measure_label.hide()
+        lay.addWidget(self.measure_label)
         self.style(self.theme)
         # pyqtgraph builds its context menus and option panels as parentless windows. Hand them
         # to this plot, so Qt deletes them with it (deleting one first crashes the plot later).
@@ -229,10 +289,27 @@ class PlotView(QFrame):
         # A one-trace plot is named by its axis label; more get a compact legend, top right.
         self.legend.setVisible(len(self.curves) > 1)
         self.legend.setColumnCount(max(1, min(len(self.curves), LEGEND_COLUMNS)))
+        for c in self.overlay_curves.values():
+            self.plot.removeItem(c)
+        self.overlay_curves = {}
+        if self.kind == "time":  # DA-08: the same signals from other runs, dashed
+            for label_, run in self.overlays:
+                for key, (_k, name) in zip(list(self.curves), self._series(), strict=True):
+                    if name not in run:
+                        continue
+                    oc = pg.PlotDataItem(name=f"{name} · {label_}")
+                    oc.color = self.curves[key].color  # type: ignore[attr-defined]
+                    self.plot.addItem(oc)
+                    self.overlay_curves[(label_, name)] = oc
+            n = len(self.curves) + len(self.overlay_curves)
+            self.legend.setVisible(n > 1)
+            self.legend.setColumnCount(max(1, min(n, LEGEND_COLUMNS)))
         self._style_curves()
         self._labels()
         self._drawn_version = -1
         self.refresh()
+        self.draw_notes()
+        self._measure()
 
     def _complete(self) -> bool:
         return len(self.names) >= (2 if self.kind in ("xy", "scatter") else 1)
@@ -333,6 +410,13 @@ class PlotView(QFrame):
             x, ys = peak_decimate(t[i0:i1], series, bins)
         for c, y in zip(self.curves.values(), ys, strict=True):
             c.setData(x, y)
+        self._draw_overlays(bins)
+
+    def _draw_overlays(self, bins: int) -> None:
+        for (label_, name), c in self.overlay_curves.items():
+            run = dict(self.overlays)[label_]
+            x, (y,) = peak_decimate(run.t, [run[name]], max(bins, 2))
+            c.setData(x, y)
 
     def _x_range_changed(self) -> None:
         if not self.plot.vb.state["autoRange"][0]:
@@ -402,8 +486,172 @@ class PlotView(QFrame):
         if ev.button() != Qt.MouseButton.LeftButton or self.kind != "time":
             return
         x = self._view_x(ev.scenePos())
-        if x is not None and self.history is not None and self.history.n:
-            self.seek_time.emit(x)
+        if x is None or self.history is None or not self.history.n:
+            return
+        if self.mode is not None:
+            y = float(self.plot.vb.mapSceneToView(ev.scenePos()).y())
+            hit = self._note_at(ev.scenePos())
+            if hit is not None:
+                self.remove_note(hit)
+            elif self.mode == "tip":
+                self.pin_tip(x, y)
+            else:
+                text, ok = QInputDialog.getText(self, "Add Note", "Note:")
+                if ok and text.strip():
+                    self.add_note(x, y, text.strip())
+            return
+        self.seek_time.emit(x)
+
+    # -- IR-05: measurement cursors ------------------------------------------------------------
+    def _set_mode(self, mode: str) -> None:
+        self.mode = None if self.mode == mode else mode
+        for key in ("tip", "note"):
+            self.tools[key].setChecked(self.mode == key)
+
+    @property
+    def measuring(self) -> bool:
+        return self.meas[0].isVisible()
+
+    def toggle_measure(self, on: bool | None = None) -> None:
+        on = not self.measuring if on is None else on
+        self.tools["measure"].setChecked(on)
+        for line in self.meas:
+            line.setVisible(on)
+        if on and self.history is not None and self.history.n:
+            (x0, x1), _ = self.plot.vb.viewRange()
+            self.set_measure(x0 + (x1 - x0) / 3, x0 + 2 * (x1 - x0) / 3)
+        self.measure_label.setVisible(on)
+        self._measure()
+
+    def set_measure(self, a: float, b: float) -> None:
+        """Place cursors A and B (snapped to samples)."""
+        t = self.history.t if self.history is not None else np.zeros(0)
+        for line, x in zip(self.meas, (a, b), strict=True):
+            line.blockSignals(True)
+            line.setValue(snap(t, x))
+            line.blockSignals(False)
+        self._measure()
+
+    def _snap_cursor(self, line: Any) -> None:
+        if self.history is not None and self.history.n:
+            line.setValue(snap(self.history.t, line.value()))
+
+    def measurements(self) -> dict[str, dict[str, float]]:
+        """Each trace's statistics between cursors A and B (overlays as `name · run`)."""
+        h = self.history
+        if h is None or not h.n or not self.measuring:
+            return {}
+        a, b = (float(line.value()) for line in self.meas)
+        out = {n: window_stats(h.t, h.signal(n), a, b) for n in self.names}
+        for label_, name in self.overlay_curves:
+            run = dict(self.overlays)[label_]
+            out[f"{name} · {label_}"] = window_stats(run.t, run[name], a, b)
+        return out
+
+    def _measure(self, *_args: Any) -> None:
+        stats = self.measurements()
+        if not stats:
+            self.measure_label.setText("")
+            return
+        first = next(iter(stats.values()))
+        lines = [f"A {first['t0']:.4f} s   B {first['t1']:.4f} s   Δt {first['dt']:.4f} s"]
+        for name, m in stats.items():
+            unit = self._unit(name.split(" · ")[0])
+            u = f" {unit}" if unit else ""
+            lines.append(
+                f"{name}: Δy {m['dy']:+.4g}{u}  min {m['min']:.4g}  max {m['max']:.4g}  "
+                f"mean {m['mean']:.4g}  RMS {m['rms']:.4g}"
+            )
+        self.measure_label.setText("\n".join(lines))
+
+    # -- IR-05: data tips and notes (saved with the run) ---------------------------------------
+    def pin_tip(self, x: float, y: float | None = None) -> DataTip | None:
+        """Pin a tip on the trace nearest to (x, y) at the sample nearest to x."""
+        h = self.history
+        if h is None or not h.n or not self.names:
+            return None
+        i = h.index_at(x)
+        name = self.names[0]
+        if y is not None and len(self.names) > 1:
+            name = min(self.names, key=lambda n: abs(float(h.signal(n)[i]) - y))
+        tip = DataTip(h.time_of(i), name)
+        self.notes.tips.append(tip)
+        self.notes_changed.emit()
+        return tip
+
+    def add_note(self, t: float, y: float, text: str) -> Annotation:
+        signal = self.names[0] if len(self.names) == 1 else None
+        note = Annotation(float(t), text, float(y), signal)
+        self.notes.annotations.append(note)
+        self.notes_changed.emit()
+        return note
+
+    def remove_note(self, item: Annotation | DataTip) -> None:
+        for seq in (self.notes.annotations, self.notes.tips):
+            if any(x is item for x in seq):
+                seq[:] = [x for x in seq if x is not item]
+        self.notes_changed.emit()
+
+    def _note_at(self, scene_pos: QPointF) -> Annotation | DataTip | None:
+        for item, note in self._note_items:
+            if item.sceneBoundingRect().contains(scene_pos):
+                return note
+        return None
+
+    def draw_notes(self) -> None:
+        for item, _ in self._note_items:
+            self.plot.removeItem(item)
+        self._note_items = []
+        h = self.history
+        if self.kind != "time" or h is None or not h.n:
+            return
+        c = lambda token: tokens.color(self.theme, token)  # noqa: E731
+        mono = QFont(tokens.FONT_MONO)
+        mono.setPixelSize(tokens.FONT_SIZE["caption"])
+        for tip in self.notes.tips:
+            if tip.signal not in self.names:
+                continue
+            i = h.index_at(tip.t)
+            v = float(h.signal(tip.signal)[i])
+            unit = self._unit(tip.signal)
+            text = f"{tip.signal}\nt {h.time_of(i):.3f} s\n{v:+.4g}{' ' + unit if unit else ''}"
+            item = pg.TextItem(
+                text,
+                color=c("text.primary"),
+                anchor=(0, 1),
+                fill=pg.mkBrush(c("bg.elevated")),
+                border=pg.mkPen(c("accent")),
+            )
+            item.setFont(mono)
+            item.setPos(h.time_of(i), v)
+            dot = pg.ScatterPlotItem(
+                [h.time_of(i)], [v], size=tokens.PLOT_CURSOR_SYMBOL, brush=pg.mkBrush(c("accent"))
+            )
+            for it in (dot, item):
+                it.setZValue(12)
+                self.plot.addItem(it, ignoreBounds=True)
+                self._note_items.append((it, tip))
+        for note in self.notes.annotations:
+            if note.signal is not None and note.signal not in self.names:
+                continue
+            item = pg.TextItem(
+                note.text,
+                color=c("text.primary"),
+                anchor=(0, 1),
+                fill=pg.mkBrush(c("bg.elevated")),
+                border=pg.mkPen(c("border.subtle")),
+            )
+            item.setFont(mono)
+            (_, _), (y0, y1) = self.plot.vb.viewRange()
+            item.setPos(note.t, note.y if note.y is not None else y1)
+            item.setZValue(12)
+            self.plot.addItem(item, ignoreBounds=True)
+            self._note_items.append((item, note))
+
+    # -- DA-08: other runs on the same plot ----------------------------------------------------
+    def set_overlays(self, overlays: list[tuple[str, Any]]) -> None:
+        self.overlays = list(overlays)
+        self._rebuild()
 
     def _trace_clicked(self, name: str) -> None:
         entity = self.entity_of(name)
@@ -448,6 +696,11 @@ class PlotView(QFrame):
         self.readout.fill = pg.mkBrush(c("bg.elevated"))
         self.readout.border = pg.mkPen(c("border.subtle"))
         self.readout.setFont(mono)
+        for line in self.meas:
+            line.setPen(
+                pg.mkPen(c("text.primary"), width=tokens.PLOT_REF_WIDTH, style=Qt.PenStyle.DashLine)
+            )
+            line.label.setColor(c("text.primary"))
         self._style_curves()
         self.plot.update()
 
@@ -469,6 +722,9 @@ class PlotView(QFrame):
                 curve.setBrush(pg.mkBrush(_alpha(color, tokens.PLOT_FILL_ALPHA)))
             else:
                 curve.setPen(pg.mkPen(color, width=width))
+        for curve in self.overlay_curves.values():
+            color = curve.color  # type: ignore[attr-defined]
+            curve.setPen(pg.mkPen(color, width=tokens.PLOT_LINE_WIDTH, style=Qt.PenStyle.DashLine))
 
     # -- export (DA-07, DS-09) -------------------------------------------------------------
     def export_image(self, path: str | Path, theme_name: ThemeName = "light") -> Path:
@@ -530,6 +786,7 @@ class PlotPanel(QWidget):
     seek_time = Signal(float)
     selected = Signal(object)
     export_data = Signal()
+    notes_changed = Signal()
 
     def __init__(
         self, on_show_signals: Callable[[], object], parent: QWidget | None = None
@@ -541,6 +798,8 @@ class PlotPanel(QWidget):
         self.plots: list[PlotView] = []
         self.selection: str | None = None
         self._cursor: tuple[int | None, int | None] = (None, None)
+        self.notes = RunNotes()  # IR-05: the shown run's notes, shared by its plots
+        self.overlays: list[tuple[str, Any]] = []  # DA-08
 
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
@@ -593,7 +852,9 @@ class PlotPanel(QWidget):
         return head if dot and head in self.entities else None
 
     def add_plot(self, kind: str, names: list[str] | None = None) -> PlotView:
-        view = PlotView(kind, self.entity_of, self.splitter)
+        view = PlotView(kind, self.entity_of, self.splitter, notes=self.notes)
+        view.overlays = list(self.overlays) if kind == "time" else []
+        view.notes_changed.connect(self._notes_changed)
         view.set_history(self.history)
         view.set_selection(self.selection)
         view.hover_time.connect(self.hover_time)
@@ -607,6 +868,34 @@ class PlotPanel(QWidget):
             view.add_signals(names)
         view.set_cursor(*self._cursor)
         return view
+
+    def _notes_changed(self) -> None:
+        for p in self.plots:
+            p.draw_notes()
+        self.notes_changed.emit()
+
+    def set_notes(self, notes: RunNotes) -> None:
+        """The notes of the run now shown (IR-05)."""
+        self.notes = notes
+        for p in self.plots:
+            p.notes = notes
+            p.draw_notes()
+
+    def add_overlay(self, label: str, run: Any) -> None:  # noqa: ANN401
+        """DA-08: plot another run's copy of every plotted signal, dashed, on the time plots."""
+        self.overlays = [(lbl, r) for lbl, r in self.overlays if lbl != label] + [(label, run)]
+        if not any(p.kind == "time" for p in self.plots) and self.history is not None:
+            common = [s for s in run.signals if s in self.history.units][:1]
+            self.add_plot("time", common)
+        for p in self.plots:
+            if p.kind == "time":
+                p.set_overlays(self.overlays)
+
+    def clear_overlays(self) -> None:
+        self.overlays = []
+        for p in self.plots:
+            if p.kind == "time":
+                p.set_overlays([])
 
     def remove_plot(self, view: PlotView) -> None:
         self.plots.remove(view)

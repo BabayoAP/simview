@@ -106,6 +106,8 @@ FOCUS_RING: Final = 2
 
 # Layout (px), default Simulate workspace (§7.4).
 WINDOW_DEFAULT: Final = (1440, 900)
+TEXT_DIALOG_SIZE: Final = (720, 480)  # job output and help windows (IR-07, IR-09)
+TOUR_CARD_WIDTH: Final = 320  # the guided first run's card (IR-09)
 SIDE_PANEL_WIDTH: Final = (180, 200)  # left, right
 TIMELINE_HEIGHT: Final = 56
 BOTTOM_ROW_HEIGHT: Final = 200

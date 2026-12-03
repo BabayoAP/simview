@@ -72,6 +72,7 @@ DOCKS: tuple[tuple[str, str, Qt.DockWidgetArea], ...] = (
     ("plots", "Plots", Qt.DockWidgetArea.BottomDockWidgetArea),
     ("console", "Console / Editor", Qt.DockWidgetArea.BottomDockWidgetArea),
     ("runs", "Runs", Qt.DockWidgetArea.BottomDockWidgetArea),
+    ("jobs", "Jobs", Qt.DockWidgetArea.BottomDockWidgetArea),
     ("training", "Training", Qt.DockWidgetArea.BottomDockWidgetArea),
     ("cameras", "Cameras", Qt.DockWidgetArea.BottomDockWidgetArea),
     ("bev", "BEV Map", Qt.DockWidgetArea.BottomDockWidgetArea),
@@ -154,6 +155,9 @@ class MainWindow(QMainWindow):
         self.saved_snapshots: Any = None  # Snapshots of an opened saved run
         self._perc_key: Any = None  # what the perception views show ("live" or a time)
         self._perc_seqs: dict[str, int] = {}  # live stream -> shown frame sequence number
+        self.variations_applied = False
+        self.help_window: Any = None  # IR-09
+        self.tour: Any = None
         self.timer = QTimer(self)
         self.timer.setTimerType(Qt.TimerType.PreciseTimer)
         self.timer.timeout.connect(self._tick)
@@ -171,6 +175,13 @@ class MainWindow(QMainWindow):
         self.resize(QSize(*tokens.WINDOW_DEFAULT))
         self._apply_default_sizes()
         self.restore_layout()
+        self._init_autosave()
+        self._shortcut_tooltips()
+        if self.jobs.manager.interrupted():  # IR-07: offer to resume what a crash stopped
+            self.docks["jobs"].raise_()
+            self.statusBar().showMessage(
+                "Some background jobs were interrupted: resume them in the Jobs panel.", 10000
+            )
 
     # ----- actions -------------------------------------------------------------------
     def _register_actions(self) -> None:
@@ -193,9 +204,31 @@ class MainWindow(QMainWindow):
         reg("sim.add_fault", "Add Fault…", self._add_fault, None, "Simulation")
         reg("sim.add_variation", "Add Variation…", self._add_variation, None, "Simulation")
         reg("sim.new_seed", "New Random Seed", self._new_seed, None, "Simulation")
+        reg("help.context", "Help for This Panel", self.show_help, "F1", "Help")
+        reg("help.index", "All Help Topics", lambda: self.show_help("index"), None, "Help")
+        reg(
+            "help.shortcuts",
+            "Keyboard Shortcuts",
+            lambda: self.show_help("shortcuts"),
+            None,
+            "Help",
+        )
+        reg("help.tour", "Guided Tour", self.start_tour, None, "Help")
+        reg("jobs.sweep", "New Sweep in Background…", self.new_sweep_dialog, None, "Jobs")
+        reg("jobs.suite", "Run Test Suite in Background…", self.run_suite_dialog, None, "Jobs")
+        reg("jobs.run", "Run Scene in Background…", self.run_background_dialog, None, "Jobs")
         reg("timeline.start", "Go to Start of Recording", self.to_start, None, "Simulation")
         reg("timeline.live", "Go to Live (End of Recording)", self.to_live, None, "Simulation")
         reg("plots.export_data", "Export Data…", self.export_data_dialog, None, "File")
+        reg("plots.measure", "Measure on Plots (Cursors)", self.toggle_measure, "M", "Plots")
+        reg("plots.overlay", "Plot Other Runs With This One…", self.overlay_dialog, None, "Plots")
+        reg(
+            "plots.clear_overlays",
+            "Remove Other Runs From Plots",
+            self.clear_overlays,
+            None,
+            "Plots",
+        )
         reg("diagram.new", "New Diagram", self.new_diagram, None, "File")
         reg("diagram.open", "Open Diagram…", self.open_diagram_dialog, None, "File")
         reg("diagram.save", "Save Diagram", self.save_diagram, None, "File")
@@ -274,7 +307,7 @@ class MainWindow(QMainWindow):
         bar = self.menuBar()
         bar.setNativeMenuBar(sys.platform == "darwin")
         by_cat: dict[str, QMenu] = {}
-        for cat in ("File", "Simulation", "View", "Panels"):
+        for cat in ("File", "Simulation", "Plots", "Jobs", "View", "Panels", "Help"):
             by_cat[cat] = bar.addMenu(cat if cat != "Panels" else "Window")
         for action in self.actions_.all():
             by_cat[str(action.data())].addAction(action)
@@ -288,6 +321,7 @@ class MainWindow(QMainWindow):
 
         project = QToolButton(tb)
         project.setText("Project")
+        project.setToolTip("Project: new, open, save (Ctrl+S), import data, diagrams")
         project.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         menu = QMenu(project)
         for aid in (
@@ -355,6 +389,7 @@ class MainWindow(QMainWindow):
         search.setIcon(icon("search"))
         search.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         search.clicked.connect(lambda _c=False: self.palette_.open())
+        search.setToolTip(f"Command palette: every action by name ({key})")
         tb.addWidget(search)
         self.addToolBar(Qt.ToolBarArea.TopToolBarArea, tb)
         self.statusBar()
@@ -428,6 +463,15 @@ class MainWindow(QMainWindow):
         if name == "bev":
             self.bev_panel = BevPanel(self.show_start_screen.emit)
             return self.bev_panel
+        if name == "jobs":
+            from simview.ui.jobs_panel import JobsPanel
+
+            self.jobs = JobsPanel()
+            self.jobs.finished.connect(self._job_finished)
+            self.jobs.open_result.connect(self.open_job_result)
+            self.jobs.new_sweep.connect(self.new_sweep_dialog)
+            self.jobs.new_suite.connect(self.run_suite_dialog)
+            return self.jobs
         if name == "training":
             return QWidget()  # replaced by the Training panel right after the docks are built
         if name == "robustness":
@@ -489,6 +533,7 @@ class MainWindow(QMainWindow):
         self.splitDockWidget(d["timeline"], d["plots"], Qt.Orientation.Vertical)
         self.splitDockWidget(d["plots"], d["console"], Qt.Orientation.Horizontal)
         self.tabifyDockWidget(d["console"], d["runs"])
+        self.tabifyDockWidget(d["runs"], d["jobs"])
         self.tabifyDockWidget(d["runs"], d["training"])
         self.tabifyDockWidget(d["training"], d["cameras"])
         self.tabifyDockWidget(d["cameras"], d["bev"])
@@ -539,6 +584,7 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802 (Qt API)
         self.save_layout()
+        self.autosave.clear()  # a clean close leaves nothing to recover (IR-02)
         self.close_scene()
         super().closeEvent(event)
 
@@ -619,6 +665,7 @@ class MainWindow(QMainWindow):
         self.runs.report_requested.connect(self.write_report)
         self.runs.compare_requested.connect(self.compare_runs)
         self.runs.import_requested.connect(self.import_dialog)
+        self.runs.overlay_requested.connect(self.overlay_runs)
         self.docks["scene_tree"].setWidget(self.scene_tree)
         self.docks["inspector"].setWidget(self.inspector)
         self.docks["timeline"].setWidget(self.timeline)
@@ -629,6 +676,7 @@ class MainWindow(QMainWindow):
         self.plots.seek_time.connect(self.seek_time)
         self.plots.hover_time.connect(self._plot_hover)
         self.plots.export_data.connect(self.export_data_dialog)
+        self.plots.notes_changed.connect(self._save_notes)
         # DS-06: one selection and one hover, shown everywhere.
         tree, view = self.scene_tree, self.sim_view
         view.selected.connect(self._select)
@@ -862,6 +910,9 @@ class MainWindow(QMainWindow):
             assert self.signal_tree is not None and self.plots is not None
             self.signal_tree.load(layout)
             self.plots.set_history(self.history)
+            from simview.investigate.annotations import RunNotes
+
+            self.plots.set_notes(RunNotes())  # a new live run starts with no notes
         self._load_diagrams(desc)
         self.dt_label.setText(f"dt {desc.dt * 1e3:g} ms")
         self.sim_handle.loaded(desc.params)
@@ -1035,6 +1086,7 @@ class MainWindow(QMainWindow):
         self.playback.pause()
         self.save_live_run()
         self.client.set_variations(data, seed)
+        self.variations_applied = True  # the guided tour's "add a fault" step (IR-09)
         self.statusBar().showMessage("Reloading the scene with the faults and variations…", 3000)
 
     def _add_fault(self) -> None:
@@ -1233,6 +1285,216 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(f"Saved project {p.name}", 3000)
         return manifest
 
+    # ----- help where you are (IR-09) ---------------------------------------------------
+    def _shortcut_tooltips(self) -> None:
+        """Every action's tooltip names its shortcut (toolbar buttons show the action's)."""
+        from qtpy.QtGui import QKeySequence
+
+        fmt = QKeySequence.SequenceFormat.NativeText
+        toggle = self.actions_.get("sim.toggle").shortcut().toString(fmt)
+        for action in self.actions_.all():
+            key = action.shortcut().toString(fmt)
+            if action.objectName() in ("sim.run", "sim.pause") and not key:
+                key = toggle  # Space runs and pauses
+            text = action.text().removesuffix("…")
+            action.setToolTip(f"{text} ({key})" if key else text)
+
+    def show_help(self, topic: str | None = None) -> Any:
+        from simview.ui.help import HelpWindow, topic_for
+
+        if self.help_window is None:
+            self.help_window = HelpWindow(self)
+        self.help_window.show_topic(topic or topic_for(self))
+        return self.help_window
+
+    def start_tour(self) -> Any:
+        from simview.ui.tour import TourCard
+
+        if self.tour is not None:
+            self.tour.end(False)
+            self.tour.deleteLater()
+        self.tour = TourCard(self)
+        self.tour.finished.connect(self._tour_finished)
+        self.tour.start()
+        return self.tour
+
+    def _tour_finished(self, completed: bool) -> None:
+        from simview.ui.tour import SETTING
+
+        self.settings.setValue(SETTING, True)  # finished or skipped: don't show it again
+        if completed:
+            self.statusBar().showMessage("Tour complete. F1 opens help for any panel.", 6000)
+
+    def resizeEvent(self, event: Any) -> None:  # noqa: N802 (Qt API)
+        super().resizeEvent(event)
+        if self.tour is not None and self.tour.isVisible():
+            self.tour.place()
+
+    # ----- background jobs (IR-07) ------------------------------------------------------
+    def _stamp(self) -> str:
+        return time.strftime("%Y%m%d-%H%M%S")
+
+    def new_sweep_dialog(self) -> Any:
+        from simview.ui.jobs_panel import SweepDialog
+
+        if self.scene_path is None:
+            self.statusBar().showMessage("Open a scene first: a sweep runs the open scene.", 5000)
+            return None
+        desc = self.client.description if self.client is not None else None
+        params = dict(desc.params) if desc is not None else {}
+        dialog = SweepDialog(self.scene_path, params, self.robustness.user_data(), self)
+        if dialog.exec() != SweepDialog.DialogCode.Accepted:
+            return None
+        out = self.runs_folder() / f"sweep-{self._stamp()}"
+        job = dialog.job(out, self.jobs.manager.folder / "inputs")
+        job.cwd = str(self.scene_path.parent)
+        return self._submit(job)
+
+    def run_suite_dialog(self) -> Any:
+        start = str(self.scene_path.parent) if self.scene_path is not None else ""
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Run Test Suite", start, "Test suites (*.toml *.py)"
+        )
+        return self.run_suite(path) if path else None
+
+    def run_suite(self, path: str | Path) -> Any:
+        from simview.runner.jobs import suite_job
+
+        out = self.runs_folder() / f"test-{Path(path).stem}-{self._stamp()}"
+        job = suite_job(Path(path).resolve(), out)
+        job.cwd = str(Path(path).resolve().parent)
+        return self._submit(job)
+
+    def run_background_dialog(self) -> Any:
+        from qtpy.QtWidgets import QInputDialog
+
+        if self.scene_path is None:
+            self.statusBar().showMessage("Open a scene first.", 5000)
+            return None
+        seconds, ok = QInputDialog.getDouble(
+            self, "Run in Background", "Duration [s]:", 60.0, 0.01, 1e7, 2
+        )
+        if not ok:
+            return None
+        from simview.runner.jobs import run_job
+
+        out = self.runs_folder() / f"{self.scene_path.stem}-{self._stamp()}.parquet"
+        job = run_job(self.scene_path.resolve(), seconds, out)
+        job.cwd = str(self.scene_path.parent)
+        return self._submit(job)
+
+    def _submit(self, job: Any) -> Any:
+        job = self.jobs.submit(job)
+        self.docks["jobs"].show()
+        self.docks["jobs"].raise_()
+        self.statusBar().showMessage(f"Started in the background: {job.title}", 4000)
+        return job
+
+    def _job_finished(self, job: Any) -> None:
+        """Notify, with a button that opens the results."""
+        from qtpy.QtWidgets import QApplication, QPushButton
+
+        word = "finished" if job.status == "done" else "failed"
+        self.statusBar().showMessage(f"{job.title} {word}.", 15000)
+        old = getattr(self, "_job_button", None)
+        if old is not None:
+            old.deleteLater()
+        if job.result and (job.status == "done" or job.kind == "suite"):
+            button = QPushButton("Open Results", self)
+            button.clicked.connect(lambda _c=False, j=job: self.open_job_result(j))
+            self.statusBar().addPermanentWidget(button)
+            QTimer.singleShot(15000, button.deleteLater)
+            self._job_button = button
+        QApplication.alert(self)
+
+    def open_job_result(self, job: Any) -> None:
+        result = Path(job.result) if job.result else None
+        if result is None or not result.exists():
+            self.statusBar().showMessage(f"{job.title}: no results to open.", 5000)
+            return
+        if job.kind == "sweep":
+            self.open_sweep(result)
+        elif job.kind == "suite":
+            self._show_report(result)
+        else:
+            from simview.investigate.runs import read_info
+
+            self.open_run(read_info(result))
+
+    # ----- autosave and recovery (IR-02) -------------------------------------------------
+    def _init_autosave(self) -> None:
+        from simview.ui import recovery
+
+        title = self.windowTitle().removeprefix("SimView — ")
+        self.autosave = recovery.Autosave(self.project_key, title)
+        self._autosave_timer = QTimer(self)
+        self._autosave_timer.setInterval(recovery.INTERVAL_S * 1000)
+        self._autosave_timer.timeout.connect(self.autosave_now)
+        self._autosave_timer.start()
+        self._autosave_soon = QTimer(self)  # shortly after an edit
+        self._autosave_soon.setSingleShot(True)
+        self._autosave_soon.setInterval(recovery.DEBOUNCE_S * 1000)
+        self._autosave_soon.timeout.connect(self.autosave_now)
+        self.editor.editor.document().contentsChanged.connect(self._autosave_soon.start)
+        self.block_editor.doc.changed.connect(self._autosave_soon.start)
+
+    def recovery_items(self) -> list[Any]:
+        """The unsaved script and diagram, as recovery items."""
+        from simview.ui.recovery import Item
+
+        items = []
+        ed = self.editor
+        if ed.unsaved:
+            path = str(ed.path) if ed.path is not None else None
+            items.append(Item("script", path, ed.editor.toPlainText()))
+        doc = self.block_editor.doc
+        if doc.modified and (doc.path is not None or doc.root.blocks):
+            path = str(doc.path) if doc.path is not None else None
+            items.append(Item("diagram", path, doc.root.dumps()))
+        return items
+
+    def autosave_now(self) -> None:
+        """Write unsaved work to this window's recovery folder (or clear it if there is none)."""
+        items = self.recovery_items()
+        if not items:
+            self.autosave.clear()
+            return
+        extra: dict[str, Any] = {}
+        if self.scene_path is not None:
+            extra["scene"] = str(self.scene_path.resolve())
+        if self.project is not None:
+            extra["project"] = str(self.project.path)
+        variations = self.robustness.user_data()
+        if variations:
+            extra["variations"] = variations
+        try:
+            self.autosave.write(items, extra)
+        except OSError as exc:  # a full or read-only disk must not break editing
+            self.statusBar().showMessage(f"Autosave failed: {exc}", 6000)
+
+    def restore_session(self, session: Any) -> None:
+        """Bring back a crashed session's unsaved work (shown as unsaved changes)."""
+        from simview.ui import recovery
+
+        for it in session.items:
+            if it.kind == "script":
+                self.editor.restore(it.text, it.path)
+                self.console_tabs.setCurrentWidget(self.editor)
+            elif it.kind == "diagram":
+                try:
+                    self.block_editor.doc.restore(it.text, it.path)
+                except (ValueError, KeyError) as exc:
+                    self.statusBar().showMessage(f"Couldn't restore the diagram: {exc}", 6000)
+                self.block_editor.view.fit()
+        if session.extra.get("variations"):
+            self.robustness.set_user_data(session.extra["variations"])
+        scene = session.extra.get("scene")
+        if scene and self.scene_path is None and Path(scene).is_file():
+            self.load_scene(scene)
+        recovery.discard(session)
+        self.autosave_now()
+        self.statusBar().showMessage("Restored unsaved work from the last session", 6000)
+
     # ----- run investigation (PRD §5.11) ---------------------------------------------
     def replay_episode(self, log: str) -> None:
         """ML-04: replay an episode recorded during training (a normal run log)."""
@@ -1279,6 +1541,10 @@ class MainWindow(QMainWindow):
         if drawn:
             meta["variations"] = drawn  # SR-01/02: what this run drew
         write_table(h.table(meta), path)
+        if self.plots is not None and self.plots.notes:  # IR-05: notes made while live
+            from simview.investigate.annotations import save_notes
+
+            save_notes(path, self.plots.notes)
         self.perception_history.write(path)  # VW-09: `<run>.perception/` beside the log
         scene_file = str(self.scene_path.resolve()) if self.scene_path is not None else None
         write_context(path, scene_file=scene_file)
@@ -1309,6 +1575,57 @@ class MainWindow(QMainWindow):
         else:
             self.load_scene(scene)
         self.statusBar().showMessage(f"Opening {run.name}…")
+
+    def _save_notes(self) -> None:
+        """IR-05: a saved run's notes are written as they change; a live run's when saved."""
+        if self.opened_run is not None and self.plots is not None:
+            from simview.investigate.annotations import save_notes
+
+            save_notes(self.opened_run.path, self.plots.notes)
+
+    def toggle_measure(self) -> None:
+        """IR-05: measurement cursors on every time plot (one is added if there is none)."""
+        if self.plots is None or self.history is None:
+            self.statusBar().showMessage("Run a simulation or open a run to measure it.", 4000)
+            return
+        views = [p for p in self.plots.plots if p.kind == "time"]
+        if not views:
+            first = [n for n in self.history.units][:1]
+            views = [self.plots.add_plot("time", first)]
+        on = not views[0].measuring
+        for v in views:
+            v.toggle_measure(on)
+
+    def overlay_dialog(self) -> None:
+        from qtpy.QtWidgets import QFileDialog
+
+        from simview.investigate.runs import read_info
+
+        paths, _ = QFileDialog.getOpenFileNames(
+            self, "Plot Runs With This One", str(self.runs_folder()), "Run logs (*.parquet)"
+        )
+        if paths:
+            self.overlay_runs([read_info(p) for p in paths])
+
+    def clear_overlays(self) -> None:
+        if self.plots is not None:
+            self.plots.clear_overlays()
+
+    def overlay_runs(self, runs: list[Any]) -> None:
+        """DA-08: plot the same signals from other saved runs on the open time plots."""
+        from simview.investigate.runs import RunData
+
+        if self.plots is None or self.history is None:
+            self.statusBar().showMessage("Open or run a scene first, then plot runs with it.", 5000)
+            return
+        shown = self.opened_run.path if self.opened_run is not None else None
+        for run in runs:
+            if shown is not None and Path(run.path) == Path(shown):
+                continue
+            self.plots.add_overlay(run.name, RunData(run))
+        self.docks["plots"].show()
+        self.docks["plots"].raise_()
+        self.statusBar().showMessage(f"Plotted {len(runs)} run(s) dashed with this one.", 4000)
 
     def _scene_trusted(self, scene: Path) -> bool:
         """D-136: a run log is data, but replaying it runs the scene file its metadata names.
@@ -1353,6 +1670,9 @@ class MainWindow(QMainWindow):
         self.signal_tree.load(layout)
         self.plots.set_history(self.history)
         self.opened_run = read_info(ev["path"])
+        from simview.investigate.annotations import load_notes
+
+        self.plots.set_notes(load_notes(ev["path"]))  # IR-05: shown again when reopened
         self._load_saved_snapshots(ev["path"])
         self.setWindowTitle(f"SimView — {self.scene_path.name} — {self.opened_run.name}")
         self.statusBar().showMessage(f"{self.opened_run.name}: {self.history.n} samples.", 4000)
