@@ -98,3 +98,30 @@ def test_content_share_of_work_area(qapp, settings):
     content = vp.width() * vp.height() + plots.width() * plots.height()
     assert content / work >= 0.68
     w.close()
+
+
+def _visible_dock_tab_bars(w):
+    from qtpy.QtWidgets import QTabBar
+
+    return [
+        [b.tabText(i) for i in range(b.count())]
+        for b in w.findChildren(QTabBar)
+        if b.parent() is w and b.isVisible()
+    ]
+
+
+def test_no_stray_dock_tab_bars(qapp, settings):
+    """D-167: Qt 6.12 left two stale "Console / Editor | Runs" tab bars over the Plots panel."""
+    w = MainWindow(settings)
+    w.show()
+    for _ in range(5):
+        qapp.processEvents()
+    bars = _visible_dock_tab_bars(w)
+    assert len(bars) == len({tuple(b) for b in bars})  # no duplicate strips
+    assert all(len(b) > 2 for b in bars if "Console / Editor" in b)
+    w.reset_layout()
+    for _ in range(5):
+        qapp.processEvents()
+    bars = _visible_dock_tab_bars(w)
+    assert len(bars) == len({tuple(b) for b in bars})
+    w.close()

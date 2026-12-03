@@ -1534,3 +1534,11 @@ Debugging the template through these drawings found three bugs on FleetSim's sid
 in lidar velocities, a flickering vehicle threshold, side-face slivers as phantom cars), fixed
 there and recorded in its provenance file.
 
+
+**D-167 — Stray dock tab bars hidden after layout (Qt 6.12 bug, /away 2026-12-03).** Forming a
+second dock tab group with `tabifyDockWidget` leaves two extra visible "Console / Editor | Runs"
+tab bars at a stale position, floating over the Plots panel. Reproduced in plain Qt (13 empty
+docks, PySide6 6.12.0); reordering the tabify calls only moves the strays to the other group,
+and a save/restore round trip adds more. `MainWindow.hide_stray_tab_bars()` runs after show and
+after Reset Layout: a real group's tab bar touches its current dock, a stray one doesn't, so
+strays are hidden. Remove when a Qt release fixes it (test: `test_no_stray_dock_tab_bars`).

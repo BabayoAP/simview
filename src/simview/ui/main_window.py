@@ -21,6 +21,7 @@ from qtpy.QtWidgets import (
     QMenu,
     QSizePolicy,
     QStackedWidget,
+    QTabBar,
     QTabWidget,
     QToolBar,
     QToolButton,
@@ -577,10 +578,32 @@ class MainWindow(QMainWindow):
     def reset_layout(self) -> None:
         self._place_docks()
         self._apply_default_sizes()
+        QTimer.singleShot(0, self.hide_stray_tab_bars)
 
     def showEvent(self, event: QShowEvent) -> None:  # noqa: N802 (Qt API)
         super().showEvent(event)
         self.viewport.button.setFocus()
+        QTimer.singleShot(0, self.hide_stray_tab_bars)
+
+    def hide_stray_tab_bars(self) -> int:
+        """Hide dock tab bars Qt left behind, and return how many (D-167).
+
+        Qt 6.12 bug: forming a second dock tab group with tabifyDockWidget leaves two extra
+        visible tab bars at a stale position (the "Console / Editor | Runs" strip that floated
+        over the Plots panel). Reproduced in plain Qt; no ordering of the calls avoids it.
+        A real group's tab bar touches its current dock; a stray one doesn't."""
+        by_title = {dock.windowTitle(): dock for dock in self.docks.values()}
+        hidden = 0
+        for bar in self.findChildren(QTabBar):
+            if bar.parent() is not self or not bar.isVisible():
+                continue
+            docks = [by_title.get(bar.tabText(i)) for i in range(bar.count())]
+            shown = [d.geometry() for d in docks if d is not None and d.isVisible()]
+            near = bar.geometry().adjusted(-4, -4, 4, 4)
+            if shown and not any(near.intersects(r) for r in shown):
+                bar.hide()
+                hidden += 1
+        return hidden
 
     def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802 (Qt API)
         self.save_layout()
