@@ -24,11 +24,22 @@ CHECK_MS = 300
 
 @dataclass(frozen=True)
 class Step:
+    """One step. `text` and `action` may depend on the open scene (a callable of the window);
+    a step whose `applies` is False for the open scene is skipped, so the tour only ever asks
+    for things this template can do."""
+
     key: str
     title: str
-    text: str
-    action: str  # what "Show me" triggers
+    text: str | Callable[[MainWindow], str]
+    action: str | Callable[[MainWindow], str]  # what "Show me" triggers
     done: Callable[[MainWindow], bool]
+    applies: Callable[[MainWindow], bool] = lambda _w: True
+
+    def text_for(self, w: MainWindow) -> str:
+        return self.text(w) if callable(self.text) else self.text
+
+    def action_for(self, w: MainWindow) -> str:
+        return self.action(w) if callable(self.action) else self.action
 
 
 def _scene_ready(w: MainWindow) -> bool:
@@ -43,9 +54,57 @@ def _plotted(w: MainWindow) -> bool:
     return w.plots is not None and any(p.names for p in w.plots.plots)
 
 
-def _fault_applied(w: MainWindow) -> bool:
+def _targets(w: MainWindow) -> dict:
+    return (getattr(w.robustness, "info", None) or {}).get("targets", {}) or {}
+
+
+def _suggest_fault(w: MainWindow) -> tuple[str, str] | None:
+    """A fault this scene really has a target for, as (kind, target); the Add Fault dialog's
+    own rules: a sensor fault needs a sensor (GPS outage needs a GPS), rotor loss a quadrotor."""
+    from simview.ui.robustness_panel import FAULT_ORDER
+
+    t = _targets(w)
+    kinds = t.get("fault_kinds", {})
+    sensor_kinds, entity_kinds = kinds.get("sensor", []), kinds.get("entity", [])
+    pool = sorted(
+        {*sensor_kinds, *entity_kinds},
+        key=lambda k: FAULT_ORDER.index(k) if k in FAULT_ORDER else 99,
+    )
+    for kind in pool:
+        for e in t.get("entities", []):
+            if kind in sensor_kinds:
+                for s in e["sensors"]:
+                    if kind != "gps_outage" or s["type"] == "GPS":
+                        return kind, f"{e['name']}.{s['name']}"
+            elif kind != "rotor_loss" or e["type"] == "Quadrotor":
+                return kind, e["name"]
+    return None
+
+
+def _can_fault(w: MainWindow) -> bool:
+    return _suggest_fault(w) is not None
+
+
+def _can_vary(w: MainWindow) -> bool:
+    return not _can_fault(w) and bool(_targets(w).get("entities") or _targets(w).get("world"))
+
+
+def _perturbed(w: MainWindow) -> bool:
     data = w.robustness.user_data() or {}
-    return bool(data.get("faults")) and w.variations_applied
+    return bool(data.get("faults") or data.get("randomize")) and w.variations_applied
+
+
+def _fault_text(w: MainWindow) -> str:
+    from simview.ui.robustness_panel import FAULT_LABELS
+
+    pick = _suggest_fault(w)
+    if pick is None:
+        return "In Faults & Variations (right), press Add Fault…, then Apply."
+    kind, target = pick
+    return (
+        f"In Faults & Variations (right), press Add Fault…, pick {FAULT_LABELS.get(kind, kind)} "
+        f"on {target}, then Apply."
+    )
 
 
 def _compared(w: MainWindow) -> bool:
@@ -54,22 +113,35 @@ def _compared(w: MainWindow) -> bool:
 
 STEPS: tuple[Step, ...] = (
     Step("template", "Open a template",
-         "From the start screen, open a template: Drone Delivery is a good first one.",
+         "From the start screen, open any template. Drone Delivery is a good first one.",
          "file.start", _scene_ready),
     Step("run", "Run it",
-         "Press Run in the toolbar (or Space). Let it fly for a few seconds, then pause.",
+         "Press Run in the toolbar (or Space). Let it run for a few seconds, then pause.",
          "sim.run", _ran),
     Step("plot", "Plot a signal",
-         "In Signals (left), double-click a signal, for example a drone's z, to plot it.",
+         "In Signals (left), double-click any signal to plot it.",
          "view.focus.signals", _plotted),
-    Step("fault", "Add a fault",
-         "In Faults & Variations (right), press Add Fault…, pick GPS outage, then Apply.",
-         "sim.add_fault", _fault_applied),
+    Step("fault", "Add a fault", _fault_text, "sim.add_fault", _perturbed, _can_fault),
+    Step("vary", "Add a variation",
+         "In Faults & Variations (right), press Add Variation…, pick a parameter to vary "
+         "(the default scales it by ±10 %), then Apply.",
+         "sim.add_variation", _perturbed, _can_vary),
     Step("compare", "Compare the runs",
-         "Run again with the fault. Then in Runs, select the earlier run and press Plot: "
-         "it's drawn dashed next to this one.",
+         lambda w: (
+             "Run again"
+             + (" with the change" if _perturbed(w) else "")
+             + ". Then in Runs, select the earlier run and press Plot: it's drawn dashed "
+             "next to this one."
+         ),
          "view.focus.runs", _compared),
 )  # fmt: skip
+
+
+def _safe_applies(step: Step, w: MainWindow) -> bool:
+    try:
+        return step.applies(w)
+    except Exception:  # noqa: BLE001
+        return True
 
 
 class TourCard(QFrame):
@@ -111,7 +183,22 @@ class TourCard(QFrame):
 
     @property
     def step(self) -> Step | None:
-        return STEPS[self.index] if self.index < len(STEPS) else None
+        """The current step, past any that don't apply to the open scene."""
+        while self.index < len(STEPS):
+            try:
+                applies = STEPS[self.index].applies(self.window_)
+            except Exception:  # noqa: BLE001 - a half-loaded scene: ask again next tick
+                applies = True
+            if applies:
+                return STEPS[self.index]
+            self.index += 1
+        return None
+
+    def _count(self) -> tuple[int, int]:
+        """(step number, steps that apply) for the counter."""
+        w = self.window_
+        applicable = [i for i, s in enumerate(STEPS) if i < self.index or _safe_applies(s, w)]
+        return sum(1 for i in applicable if i <= self.index), len(applicable)
 
     def start(self) -> None:
         self.place()
@@ -132,6 +219,8 @@ class TourCard(QFrame):
         if done:
             self.index += 1
             self._show_step()
+        else:
+            self._refresh_text(step)
 
     def _show_step(self) -> None:
         step = self.step
@@ -146,15 +235,26 @@ class TourCard(QFrame):
             self.skip.setText("Close")
             self.timer.stop()
             return
-        self.counter.setText(f"Guided tour · {self.index + 1} of {len(STEPS)}")
+        n, total = self._count()
+        self.counter.setText(f"Guided tour · {n} of {total}")
         self.title.setText(step.title)
-        self.text.setText(step.text)
+        self.text.setText(step.text_for(self.window_))
         self.adjustSize()
+
+    def _refresh_text(self, step: Step) -> None:
+        """The wording follows the scene (a template opened after the card appeared)."""
+        try:
+            text = step.text_for(self.window_)
+        except Exception:  # noqa: BLE001
+            return
+        if text != self.text.text():
+            self.text.setText(text)
+            self.adjustSize()
 
     def _show_me(self) -> None:
         step = self.step
         if step is not None:
-            self.window_.actions_.get(step.action).trigger()
+            self.window_.actions_.get(step.action_for(self.window_)).trigger()
 
     def end(self, completed: bool | None = None) -> None:
         self.timer.stop()

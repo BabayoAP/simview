@@ -161,6 +161,25 @@ def test_presets_2d_and_fly_keys(scene_view):
     assert vp.key("a") and vp.key("f") is True
 
 
+def test_toolbar_buttons_are_large_and_name_themselves_on_hover(scene_view):
+    """DS-04: icons are at least 36 logical px, never overlap, and the hovered
+    button's name and shortcut show under the bar."""
+    from simview.ui.viewport.view import TOOLBAR_ICON, TOOLBAR_TIPS
+
+    vp, _ = scene_view
+    assert TOOLBAR_ICON >= 36 and set(TOOLBAR_TIPS) == set(vp.buttons)
+    rects = sorted(vp._button_rects.values())
+    assert all(a[1] <= b[0] + 1e-6 for a, b in zip(rects, rects[1:], strict=False))  # no overlap
+    assert all(r[1] - r[0] >= TOOLBAR_ICON * vp._dpr() for r in rects)
+    assert not vp.toolbar_tip.GetVisibility()
+    x0, x1, y0, y1 = vp._button_rects["frame_all"]
+    mouse(vp, "MouseMoveEvent", int((x0 + x1) / 2), int((y0 + y1) / 2))
+    assert vp.toolbar_tip.GetVisibility() and "Frame all" in vp.toolbar_tip.GetInput()
+    assert "(A)" in vp.toolbar_tip.GetInput()
+    mouse(vp, "MouseMoveEvent", 5, 5)  # off the bar
+    assert not vp.toolbar_tip.GetVisibility()
+
+
 def test_toolbar_toggles(scene_view):
     """DS-04 heads-up toolbar: grid, frames, trails, display mode, ortho."""
     vp, _ = scene_view

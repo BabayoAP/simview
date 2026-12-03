@@ -41,7 +41,19 @@ HOVER_PICK_PERIOD = 1 / 30  # s between hover picks
 HUD_RATE = 10  # Hz, HUD text refresh
 HUD_ABOVE_SCALE = 0.1  # normalized height of the HUD's bottom edge when the scale bar shows
 CLICK_SLOP = 4  # px a press may move and still count as a click
-TOOLBAR_ICON = 20  # px, heads-up toolbar icon size (2x for high DPI)
+TOOLBAR_ICON = 36  # logical px, heads-up toolbar button size (scaled by the display ratio)
+TOOLBAR_TIPS = {
+    "frame_all": ("Frame all", "A"),
+    "frame_selected": ("Frame selection", "F"),
+    "preset": ("Next view: iso, front, right, top", "0 1 3 7"),
+    "display": ("Display: shaded + edges, shaded, wireframe", ""),
+    "grid": ("Grid", ""),
+    "frames": ("Coordinate frames", ""),
+    "trails": ("Trails", ""),
+    "ortho": ("Orthographic camera", ""),
+    "2d": ("2D mode", "Tab"),
+    "fly": ("Fly camera", "W A S D Q E"),
+}
 DISPLAY_MODES = ("shaded+edges", "shaded", "wireframe")
 PRESET_CYCLE = ("iso", "front", "right", "top")
 
@@ -158,6 +170,11 @@ class Viewport(QWidget):
             "MouseWheelBackwardEvent",
         ):
             iren.AddObserver(ev, self._on_mouse, -1.0)  # after widgets (gizmo, ViewCube)
+        # A button widget aborts the move event while the pointer is over it, so the toolbar
+        # hover label listens ahead of the widgets.
+        iren.AddObserver(
+            "MouseMoveEvent", lambda i, _e: self._hover_toolbar(*i.GetEventPosition()), 10.0
+        )
         self.plotter.installEventFilter(self)
         self._drag: dict[str, Any] | None = None
         self._last_hover_pick = 0.0
@@ -190,8 +207,18 @@ class Viewport(QWidget):
         self.world_axes.SetVisibility(self.options["grid"])
         self._build_voxels()
         axis = {a: tokens.AXIS_COLORS[a] for a in "xyz"}  # §7.3: X red, Y green, Z blue
-        p.add_axes(line_width=2, x_color=axis["x"], y_color=axis["y"], z_color=axis["z"])
+        p.add_axes(
+            line_width=3,
+            color=tokens.color(self.theme, "text.primary"),
+            x_color=axis["x"],
+            y_color=axis["y"],
+            z_color=axis["z"],
+            viewport=(0, 0, 0.16, 0.24),
+        )
         self.view_cube = p.add_camera_orientation_widget()  # ViewCube, top right (DS-04)
+        cube = self.view_cube.GetRepresentation()  # sized in device pixels: scale with the display
+        cube.SetSize(*[round(tokens.VIEWCUBE_SIZE * self._dpr())] * 2)
+        cube.SetPadding(*[round(tokens.SPACING[2] * self._dpr())] * 2)
         rep = self.view_cube.GetRepresentation()
         rep.SetXAxisColor(*(model.hex_rgb(axis["x"]) / 255.0))  # VTK's default Y/Z are
         rep.SetYAxisColor(*(model.hex_rgb(axis["y"]) / 255.0))  # yellow/green
@@ -202,7 +229,7 @@ class Viewport(QWidget):
         tp = self.hud.GetTextProperty()
         tp.SetFontFamily(vtk.VTK_FONT_FILE)
         tp.SetFontFile(str(FONT_FILE))
-        tp.SetFontSize(tokens.FONT_SIZE["caption"])
+        tp.SetFontSize(tokens.FONT_SIZE["secondary"])
         tp.SetColor(*(model.hex_rgb(tokens.color(self.theme, "text.secondary")) / 255.0))
         tp.SetJustificationToRight()
         tp.SetVerticalJustificationToBottom()
@@ -309,7 +336,7 @@ class Viewport(QWidget):
         ]
         off = tokens.color(self.theme, "text.secondary")
         on = tokens.color(self.theme, "accent")
-        size = TOOLBAR_ICON * 2
+        size = round(TOOLBAR_ICON * self._dpr())
         # The backdrop goes in first: 2D props draw in the order they are added, and a
         # translucent backdrop added after the buttons would dim their icons.
         self.toolbar_bg = vtk.vtkActor2D()
@@ -340,6 +367,21 @@ class Viewport(QWidget):
             widget.On()
             self.buttons[key] = widget
         self._sync_toggle_states()
+        # The hovered button's name and shortcut, under the bar (VTK buttons have no tooltips).
+        self.toolbar_tip = vtk.vtkTextActor()
+        tp = self.toolbar_tip.GetTextProperty()
+        tp.SetFontFamily(vtk.VTK_FONT_FILE)
+        tp.SetFontFile(str(FONT_FILE))
+        tp.SetFontSize(tokens.FONT_SIZE["body"])
+        tp.SetColor(*(model.hex_rgb(tokens.color(self.theme, "text.primary")) / 255.0))
+        tp.SetBackgroundColor(*bg)
+        tp.SetBackgroundOpacity(0.92)
+        tp.SetJustificationToCentered()
+        tp.SetVerticalJustificationToTop()
+        self.toolbar_tip.VisibilityOff()
+        self.renderer.AddViewProp(self.toolbar_tip)
+        self._button_rects: dict[str, tuple[float, float, float, float]] = {}
+        self._tip_key: str | None = None
         self.plotter.render_window.AddObserver(
             "WindowResizeEvent", lambda *_: self._place_toolbar()
         )
@@ -348,18 +390,48 @@ class Viewport(QWidget):
     def _place_toolbar(self) -> None:
         w, h = self.plotter.render_window.GetSize()
         n = len(self.buttons)
-        pad, icon = tokens.SPACING[1], TOOLBAR_ICON
+        dpr = self._dpr()  # the render window is in device pixels, the sizes in logical ones
+        pad, icon = tokens.SPACING[1] * dpr, TOOLBAR_ICON * dpr
         total = n * icon + (n + 1) * pad
         x0 = (w - total) / 2
         top = h - pad
-        for i, widget in enumerate(self.buttons.values()):
+        for i, (key, widget) in enumerate(self.buttons.items()):
             x = x0 + pad + i * (icon + pad)
             widget.GetRepresentation().PlaceWidget([x, x + icon, top - icon, top, 0, 0])
+            self._button_rects[key] = (x - pad / 2, x + icon + pad / 2, top - icon - pad, top)
         pts = self.toolbar_bg.GetMapper().GetInput().GetPoints()
         y0 = top - icon - pad / 2
         for k, (x, y) in enumerate(((x0, y0), (x0 + total, y0), (x0 + total, h), (x0, h))):
             pts.SetPoint(k, x, y, 0)
         pts.Modified()
+
+    def _dpr(self) -> float:
+        return float(self.devicePixelRatioF())
+
+    def toolbar_button_at(self, x: float, y: float) -> str | None:
+        for key, (x0, x1, y0, y1) in self._button_rects.items():
+            if x0 <= x <= x1 and y0 <= y <= y1:
+                return key
+        return None
+
+    def _hover_toolbar(self, x: float, y: float) -> None:
+        """Show the name (and shortcut) of the toolbar button under the pointer."""
+        if not hasattr(self, "_button_rects"):
+            return  # the toolbar isn't built yet
+        key = self.toolbar_button_at(x, y)
+        if key == self._tip_key:
+            return
+        self._tip_key = key
+        if key is None:
+            self.toolbar_tip.VisibilityOff()
+        else:
+            name, shortcut = TOOLBAR_TIPS[key]
+            self.toolbar_tip.SetInput(f" {name}{f'  ({shortcut})' if shortcut else ''} ")
+            x0, x1, y0, _ = self._button_rects[key]
+            self.toolbar_tip.GetPositionCoordinate().SetCoordinateSystemToDisplay()
+            self.toolbar_tip.SetPosition((x0 + x1) / 2, y0 - tokens.SPACING[0] * self._dpr())
+            self.toolbar_tip.VisibilityOn()
+        self.render()
 
     def _sync_toggle_states(self) -> None:
         states = (

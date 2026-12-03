@@ -9,7 +9,14 @@ from pathlib import Path
 from qtpy.QtCore import QByteArray, QSize, Qt
 from qtpy.QtGui import QColor, QFontDatabase, QIcon, QPainter, QPalette, QPixmap
 from qtpy.QtSvg import QSvgRenderer
-from qtpy.QtWidgets import QApplication
+from qtpy.QtWidgets import (
+    QApplication,
+    QProxyStyle,
+    QStyle,
+    QStyleHintReturn,
+    QStyleOption,
+    QWidget,
+)
 
 from simview.ui.theme import tokens
 from simview.ui.theme.qss import build_qss
@@ -32,9 +39,29 @@ def load_fonts() -> list[str]:
     return sorted(families)
 
 
+class _TipStyle(QProxyStyle):
+    """Tooltips appear after TOOLTIP_DELAY_MS and stay up while the pointer moves between
+    neighbouring buttons, instead of Qt's slow default."""
+
+    def styleHint(  # noqa: N802 (Qt API)
+        self,
+        hint: QStyle.StyleHint,
+        option: QStyleOption | None = None,
+        widget: QWidget | None = None,
+        return_data: QStyleHintReturn | None = None,
+    ) -> int:
+        if hint == QStyle.StyleHint.SH_ToolTip_WakeUpDelay:
+            return tokens.TOOLTIP_DELAY_MS
+        if hint == QStyle.StyleHint.SH_ToolTip_FallAsleepDelay:
+            return 1500
+        return super().styleHint(hint, option, widget, return_data)
+
+
 def apply_theme(app: QApplication, theme: ThemeName) -> None:
     global _current
     _current = theme
+    if not isinstance(app.style(), _TipStyle):
+        app.setStyle(_TipStyle(app.style().objectName()))
     _icon.cache_clear()
     app.setPalette(build_palette(theme))
     app.setStyleSheet(build_qss(theme, _combo_arrow(theme), _check_mark(theme)))

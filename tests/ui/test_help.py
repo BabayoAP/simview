@@ -134,7 +134,34 @@ def test_guided_first_run_completes_on_the_uc2_template(qapp, window):
     assert tour.title.text() == "You're set"
     tour.skip.click()  # "Close"
     assert window.settings.value(SETTING, False, type=bool)
-    assert len(STEPS) == 5
+    assert len(STEPS) == 6  # the variation step is skipped where faults apply
+
+
+def _entity_names(window):
+    return [e["name"] for e in window.robustness.info.get("targets", {}).get("entities", [])]
+
+
+def test_tour_only_asks_for_what_the_open_template_can_do(qapp, window):
+    from simview.templates import scene_path
+    from simview.ui import tour as tour_mod
+
+    keys = {}
+    for name in ("drone_delivery", "ur5_ik"):
+        before = _entity_names(window)
+        window.load_scene(scene_path(name))
+        pump(qapp, lambda: _entity_names(window) not in ([], before))  # noqa: B023
+        tour = tour_mod.TourCard(window)
+        tour.index = 3  # past template, run, plot
+        step = tour.step
+        keys[name] = step.key
+        text = step.text_for(window)
+        assert step.key == "fault"
+        kind, target = tour_mod._suggest_fault(window)
+        assert target in text and "Add Fault" in text
+        keys[name + ".kind"] = kind
+        tour.deleteLater()
+    assert keys["drone_delivery.kind"] == "gps_outage"  # it has a GPS
+    assert keys["ur5_ik.kind"] != "gps_outage"  # a robot arm has none: never asked for one
 
 
 def test_tour_can_be_skipped_and_is_not_shown_again(qapp, settings):

@@ -119,6 +119,7 @@ TEMPLATE_GLYPH: Final = 48
 
 # Icons.
 ICON_SIZE_TOOLBAR: Final = 16
+TOOLTIP_DELAY_MS: Final = 350  # hover time before a tooltip shows (Qt's default is 700)
 ICON_SIZE_START: Final = 20
 ICON_SIZE_INLINE: Final = 12  # small glyphs inside a control (combo box arrow)
 CHECK_SIZE: Final = 14  # check box indicator
@@ -140,6 +141,7 @@ OUTLINE_SELECT: Final = 2  # px
 HOVER_OPACITY: Final = 0.5
 FRAME_AXIS_LENGTH: Final = 0.1  # m, "show frames" RGB axes on every body
 WORLD_AXIS_LENGTH: Final = 0.25  # m, RGB axes at the world origin (VP-01)
+VIEWCUBE_SIZE: Final = 96  # logical px, the ViewCube widget (DS-04)
 GIZMO_SIZE: Final = 0.2  # m, length of the translate/rotate gizmo arrows (VP-10)
 TARGET_MARKER: Final = 0.03  # m, radius of a drag target's sphere
 ORBIT_DEG_PER_PX: Final = 0.4
