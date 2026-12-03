@@ -7,7 +7,7 @@ from functools import cache
 from pathlib import Path
 
 from qtpy.QtCore import QByteArray, QSize, Qt
-from qtpy.QtGui import QColor, QFontDatabase, QIcon, QPainter, QPalette, QPixmap
+from qtpy.QtGui import QColor, QFont, QFontDatabase, QIcon, QPainter, QPalette, QPixmap
 from qtpy.QtSvg import QSvgRenderer
 from qtpy.QtWidgets import QApplication
 
@@ -30,6 +30,14 @@ def load_fonts() -> list[str]:
         if font_id >= 0:
             families.update(QFontDatabase.applicationFontFamilies(font_id))
     return sorted(families)
+
+
+def font(size: str = "body", family: str = tokens.FONT_UI) -> QFont:
+    """A font at a FONT_SIZE token, in pixels like the stylesheet. `QFont(family, n)` takes
+    points (12 pt = 16 px at 96 dpi), which made plot axis labels a third too big."""
+    f = QFont(family)
+    f.setPixelSize(tokens.FONT_SIZE[size])
+    return f
 
 
 def apply_theme(app: QApplication, theme: ThemeName) -> None:
@@ -121,4 +129,4 @@ def _icon(name: str, color: str, size: int) -> QIcon:
     return result
 
 
-__all__ = ["apply_theme", "current_theme", "icon", "load_fonts", "svg_for", "tokens"]
+__all__ = ["apply_theme", "current_theme", "font", "icon", "load_fonts", "svg_for", "tokens"]

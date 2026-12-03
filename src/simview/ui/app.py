@@ -8,13 +8,11 @@ from pathlib import Path
 from typing import Any
 
 from qtpy.QtCore import QSettings, Qt
-from qtpy.QtGui import QFont
 from qtpy.QtWidgets import QApplication
 
 from simview.ui import theme
 from simview.ui.main_window import UNTITLED, MainWindow
 from simview.ui.start_screen import StartScreen, add_recent_project
-from simview.ui.theme import tokens
 from simview.ui.theme.tokens import ThemeName
 
 
@@ -32,7 +30,7 @@ def create_app(argv: list[str] | None = None, theme_name: ThemeName | None = Non
     app.setApplicationName("SimView")
     app.setOrganizationName("SimView")
     theme.load_fonts()
-    app.setFont(QFont(tokens.FONT_UI, tokens.FONT_SIZE["body"]))
+    app.setFont(theme.font("body"))
     theme.apply_theme(app, theme_name or "dark")
     return app
 

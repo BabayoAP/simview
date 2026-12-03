@@ -272,7 +272,7 @@ class SweepView(QDialog):
                 axis.setTextPen(pg.mkPen(c("text.secondary")))
                 axis.setTickFont(mono)
                 axis.enableAutoSIPrefix(False)
-                axis.label.setFont(QFont(tokens.FONT_UI, tokens.FONT_SIZE["secondary"]))
+                axis.label.setFont(theme.font("secondary"))
                 axis.labelStyle = {"color": c("text.secondary")}
                 axis._updateLabel()
         accent = QColor(c("accent"))

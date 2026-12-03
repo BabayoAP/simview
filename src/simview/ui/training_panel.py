@@ -209,7 +209,7 @@ class TrainingPanel(QWidget):
             axis.setPen(pg.mkPen(c("border.subtle"), width=tokens.HAIRLINE))
             axis.setTextPen(pg.mkPen(c("text.secondary")))
             axis.setTickFont(mono)
-            axis.label.setFont(QFont(tokens.FONT_UI, tokens.FONT_SIZE["secondary"]))
+            axis.label.setFont(theme.font("secondary"))
         self.legend.setLabelTextColor(c("text.primary"))
         for _sample, text in self.legend.items:
             text.setText(text.text, color=c("text.primary"))

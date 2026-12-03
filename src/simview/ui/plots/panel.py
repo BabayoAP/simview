@@ -767,7 +767,7 @@ class PlotView(QFrame):
             axis.setTextPen(pg.mkPen(c("text.secondary")))
             axis.setTickFont(mono)  # tabular figures for tick labels
             axis.enableAutoSIPrefix(False)  # values as logged, in the labelled unit
-            axis.label.setFont(QFont(tokens.FONT_UI, tokens.FONT_SIZE["secondary"]))
+            axis.label.setFont(theme.font("secondary"))
             axis.labelStyle = {"color": c("text.secondary")}
             axis._updateLabel()
         self.plot.showGrid(x=True, y=True, alpha=tokens.PLOT_GRID_ALPHA)
