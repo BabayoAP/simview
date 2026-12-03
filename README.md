@@ -139,6 +139,25 @@ own values and fault times from its seed, so it repeats exactly, and every fault
 - **Help:** **F1** opens the page for the panel or selected block; *Help → Guided Tour* walks
   through open → run → plot → add a fault → compare.
 
+## Build a scene without code, and configurations
+
+- **Scene Builder** (*File → Scene Builder…*, or *Build a Scene* on the start screen): add
+  drones, vehicles, wind, boxes and sensors from a list, set their options, add faults and a
+  block diagram, and **Save…**. It writes a readable `scene.py`; the code between its two marker
+  comments is the builder's, everything else in the file stays yours, and it reopens in the
+  builder with the same content.
+- **Configurations** (*Project → Configurations…*): named sets of parameter values such as
+  "heavy payload" or "winter", chosen from the toolbar, compared side by side, saved in the
+  project, and recorded in each run's manifest. From a terminal:
+
+  ```bash
+  .venv/bin/simview run scene.py --headless --config winter
+  .venv/bin/simview sweep scene.py --duration 30 --trials 50 --config winter
+  ```
+
+  A suite scenario takes `config = "winter"`, or `configs = ["winter", "summer"]` to run once per
+  configuration and report each separately.
+
 ## Robots
 
 ```bash

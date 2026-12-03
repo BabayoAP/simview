@@ -156,6 +156,9 @@ class MainWindow(QMainWindow):
         self._perc_key: Any = None  # what the perception views show ("live" or a time)
         self._perc_seqs: dict[str, int] = {}  # live stream -> shown frame sequence number
         self.variations_applied = False
+        self.scene_builder: Any = None  # IR-04
+        self.configs: dict[str, dict[str, Any]] = {}  # IR-06: named parameter sets
+        self.active_config: str | None = None
         self.help_window: Any = None  # IR-09
         self.tour: Any = None
         self.timer = QTimer(self)
@@ -201,6 +204,9 @@ class MainWindow(QMainWindow):
         reg("sim.toggle", "Run / Pause", self.toggle_run, "Space", "Simulation")
         reg("sim.step", "Step Forward One Tick", self.step, ".", "Simulation")
         reg("sim.step_back", "Step Back One Tick", self.step_back, ",", "Simulation")
+        reg("file.builder", "Scene Builder…", self.open_scene_builder, None, "File")
+        reg("config.manage", "Configurations…", self.manage_configs, None, "File")
+        reg("config.compare", "Compare Configurations…", self.compare_configs, None, "File")
         reg("sim.add_fault", "Add Fault…", self._add_fault, None, "Simulation")
         reg("sim.add_variation", "Add Variation…", self._add_variation, None, "Simulation")
         reg("sim.new_seed", "New Random Seed", self._new_seed, None, "Simulation")
@@ -327,12 +333,15 @@ class MainWindow(QMainWindow):
         for aid in (
             "file.new",
             "file.open_scene",
+            "file.builder",
             "file.new_project",
             "file.open",
             "file.save",
             "file.import_data",
             "diagram.new",
             "diagram.open",
+            "config.manage",
+            "config.compare",
             "file.start",
         ):
             menu.addAction(self.actions_.get(aid))
@@ -356,6 +365,14 @@ class MainWindow(QMainWindow):
         self.speed_box.setCurrentIndex(3)  # 1× (real time)
         self.speed_box.currentIndexChanged.connect(self._speed_changed)
         tb.addWidget(self.speed_box)
+        self.config_box = QComboBox(tb)
+        self.config_box.setToolTip(
+            "Configuration: a named set of parameter values (heavy payload, winter, …). "
+            "The next run uses it. Edit them under Project → Configurations."
+        )
+        self.config_box.currentIndexChanged.connect(self._config_picked)
+        tb.addWidget(self.config_box)
+        self._refresh_config_box()
         tb.addSeparator()
 
         self.page_buttons: list[QToolButton] = []
@@ -1072,12 +1089,107 @@ class MainWindow(QMainWindow):
         if self.client is not None:
             self.show_time()
 
+    # ----- named configurations (IR-06) -------------------------------------------------
+    def _refresh_config_box(self) -> None:
+        box = self.config_box
+        box.blockSignals(True)
+        box.clear()
+        box.addItem("Scene values", None)
+        for name in sorted(self.configs):
+            box.addItem(name, name)
+        i = box.findData(self.active_config)
+        box.setCurrentIndex(max(i, 0))
+        box.blockSignals(False)
+
+    def _config_values(self) -> dict[str, Any]:
+        return dict(self.configs.get(self.active_config or "", {}))
+
+    def _config_picked(self, _index: int = 0) -> None:
+        self.set_active_config(self.config_box.currentData())
+
+    def set_active_config(self, name: str | None) -> None:
+        """Choose the configuration for the next run; the scene reloads with its values."""
+        if name is not None and name not in self.configs:
+            return
+        self.active_config = name
+        if self.config_box.currentData() != name:
+            self._refresh_config_box()
+        if self._has_scene():
+            self.playback.pause()
+            self.save_live_run()
+            self._send_variations(force=True)
+            self.statusBar().showMessage(
+                f"Reloading the scene with configuration “{name}”…"
+                if name
+                else "Reloading the scene with its own values…",
+                3000,
+            )
+
+    # ----- the scene builder (IR-04) ----------------------------------------------------------
+    def open_scene_builder(self, path: str | Path | None = None) -> Any:
+        """Build or edit a scene without code. Opens the current scene if the builder wrote
+        it, otherwise starts a new one (a hand-written scene is never changed)."""
+        from simview.ui.scene_builder import SceneBuilder, open_builder
+
+        path = Path(path) if path is not None else self.scene_path
+        spec, why = open_builder(path)
+        if spec is None:
+            self.statusBar().showMessage(why, 8000)
+            spec, path = open_builder(None)[0], None
+        builder = SceneBuilder(spec, path, self.robustness.user_data, self)
+        builder.saved.connect(self._builder_saved)
+        self.scene_builder = builder
+        builder.show()
+        return builder
+
+    def _builder_saved(self, path: Path) -> None:
+        """Open what the builder wrote, so Run shows it."""
+        self.load_scene(path)
+        self.statusBar().showMessage(f"Saved and opened {Path(path).name}", 4000)
+
+    def manage_configs(self) -> Any:
+        from simview.ui.configs_dialog import ConfigDialog
+
+        desc = self.client.description if self.client is not None else None
+        # The scene's own values, not the active configuration's: that's what "unlisted" keeps.
+        base = dict(desc.params) if desc is not None else {}
+        for k, v in self._config_values().items():
+            base.setdefault(k, v)
+        dialog = ConfigDialog(self.configs, base, self.active_config, self)
+        if dialog.exec() != ConfigDialog.DialogCode.Accepted or dialog.result is None:
+            return None
+        self.configs = dialog.result
+        if self.active_config not in self.configs:
+            self.active_config = None
+        self._refresh_config_box()
+        if self._has_scene():
+            self._send_variations(force=True)  # an edited active configuration takes effect
+        return self.configs
+
+    def compare_configs(self) -> Any:
+        from simview.ui.configs_dialog import CompareDialog
+
+        if len(self.configs) < 1:
+            self.statusBar().showMessage(
+                "No configurations yet: add some under Configurations…", 5000
+            )
+            return None
+        desc = self.client.description if self.client is not None else None
+        dialog = CompareDialog(self.configs, dict(desc.params) if desc is not None else {}, self)
+        dialog.exec()
+        return dialog
+
     # ----- faults and variations (SR-01, SR-02) ---------------------------------------
-    def _send_variations(self) -> None:
-        """A new sim process gets the panel's entries (e.g. saved with the project)."""
+    def _send_variations(self, force: bool = False) -> None:
+        """A new sim process gets the panel's entries (e.g. saved with the project) and the
+        active configuration's values."""
         r = self.robustness
-        if self.client is not None and (r.user_data() is not None or r.seed is not None):
-            self.client.set_variations(r.user_data(), r.seed)
+        if self.client is not None and (
+            force or r.user_data() is not None or r.seed is not None or self.active_config
+        ):
+            self.client.set_variations(
+                r.user_data(), r.seed, self._config_values(), self.active_config
+            )
 
     def _apply_variations(self, data: Any, seed: Any) -> None:  # noqa: ANN401
         """Apply in the Faults & Variations panel: like Stop and Reset, with the entries."""
@@ -1085,7 +1197,7 @@ class MainWindow(QMainWindow):
             return
         self.playback.pause()
         self.save_live_run()
-        self.client.set_variations(data, seed)
+        self.client.set_variations(data, seed, self._config_values(), self.active_config)
         self.variations_applied = True  # the guided tour's "add a fault" step (IR-09)
         self.statusBar().showMessage("Reloading the scene with the faults and variations…", 3000)
 
@@ -1218,6 +1330,11 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage(str(exc), 6000)
             return None
         self._set_project(p)
+        from simview.io import configs as cfgs
+
+        self.configs = cfgs.of(p)  # IR-06
+        self.active_config = cfgs.active(p)
+        self._refresh_config_box()
         self.robustness.set_user_data(p.extra.get("variations"))
         add_recent_project(self.settings, str(p.path))
         script = p.script_path
@@ -1276,6 +1393,11 @@ class MainWindow(QMainWindow):
             p.diagram = p.relative(diagram.path) if diagram.path is not None else None
         if self.scene_path is not None:
             self.scene_path = p.set_scene(self.scene_path)
+        from simview.io import configs as cfgs
+
+        cfgs.store(p, self.configs)  # IR-06
+        if self.active_config:
+            cfgs.set_active(p, self.active_config)
         variations = self.robustness.user_data()  # SR-01/02 panel entries
         if variations:
             p.extra["variations"] = variations

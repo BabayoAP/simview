@@ -1491,3 +1491,57 @@ on one plot). It watches the window and moves on when each step is done; *Show m
 relevant action instead of doing the step. It starts the first time a template is opened,
 can be skipped, and isn't shown again once finished or skipped (`tour/done` in the settings);
 *Help → Guided Tour* restarts it.
+
+## M14 follow-up and M15 (2026-12-03)
+
+**D-161 — The guided run follows the open scene.** The owner's demo notes: the tour asked for
+a "GPS outage" on every template, and a robot arm has no GPS. Steps now carry `applies`, and
+the text and *Show me* action can depend on the scene. The fault step suggests a fault the
+scene really has a target for (the Add Fault dialog's own rules: a sensor fault needs a sensor,
+GPS outage needs a GPS, rotor loss needs a quadrotor); a scene with entities but nothing
+faultable gets an *Add a variation* step instead; steps that don't apply are skipped and the
+"n of m" counter counts only the ones that do. "Compare the runs" says "with the change" only
+when a fault or variation was applied.
+
+**D-162 — Tooltips and viewport controls.** Qt's default tooltip ignored the theme and waited
+700 ms: there is now a themed `QToolTip` and a 350 ms wake-up (a `QProxyStyle` hint, set once
+in `apply_theme`). The viewport's toolbar is VTK button widgets, which have no tooltips and
+were sized in *device* pixels, so on a 2× screen the 20 px icons were 10 pt: buttons are now
+36 logical px scaled by the display ratio, with a hover label (name and shortcut) under the
+bar. The hover observer runs *ahead* of the widgets (priority 10) because a button widget
+aborts the move event while the pointer is on it. The ViewCube is 96 logical px and the corner
+triad's labels use the theme's text colour (they were black on dark).
+
+**D-163 — The scene builder writes one marked block (IR-04).** `# >>> simview scene builder …`
+to `# <<< simview scene builder <<<`, with the whole spec as one JSON comment line inside, so
+the builder reads back exactly what it wrote and hand-written code outside the block is kept
+byte for byte. A file with no block is never overwritten (the builder says so and offers a new
+file); edits *inside* the block are replaced on the next save, which the block's header says.
+Names must be Python identifiers (`scene`, `sv` and `p` are reserved), entities referenced by
+others (a drone's `wind=`) are written first, and a sensor rate that doesn't divide 1/dt is
+refused with the scene's own message before anything is written.
+
+**D-164 — The catalog is read from constructors.** Entity and sensor types come from the
+toolbox registry and their `__init__` signatures (numbers, bools, strings, number lists, and
+references to other entities), so a third-party toolbox shows up with its options and no
+builder code. Types with a required argument a form can't give (a path, a callable:
+`ScriptedNPC`) and robots (loaded from files, `scene.add_robot`) are left out of the list.
+Shapes (box, sphere, cylinder) are listed explicitly because their size is a required
+positional argument. Only options the user changes are written.
+
+**D-165 — A configuration is a parameter override (IR-06).** `{parameter: value}`, applied
+through the same override path as `--param` so a value is seen by code that reads
+`scene.params` while the scene builds. Stored in `project.json` (`configs`, `active_config`);
+in the app they live on the window and are written with the project. The sim process gets
+them with the Faults & Variations message (`params`, `config`), so Apply keeps the active
+configuration. The run's manifest names it (`config`, only when set, so other manifests don't
+change) and *Reproduce* loads with it. A parameter the scene doesn't declare fails the load
+with the scene's usual message (the configuration may belong to another scene).
+
+**D-166 — Configurations in sweeps and suites.** `simview run/sweep --config NAME`;
+in a sweep the precedence is grid axis, then `--param`, then the configuration; configuration
+values that are lists are refused there (a sweep's parameters are single numbers). A suite
+scenario takes `config = "x"` or `configs = ["a", "b"]`; the latter expands to one scenario
+per name, `"<name> [<config>]"`, so each is reported, baselined and gated separately. A suite
+may carry its own `[configs.x]` tables, which win over the project's. Resolution happens when
+the suite loads, so a missing name is a suite error, not a failed trial.

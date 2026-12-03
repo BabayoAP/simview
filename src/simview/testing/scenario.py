@@ -174,6 +174,8 @@ class TestScenario:
     atol: float = 1e-9
     randomize: Mapping[str, Any] = field(default_factory=dict)  # SR-01, as in scene.randomize
     faults: Sequence[Mapping[str, Any]] = ()  # SR-02, tables as in scene.add_variations
+    config: str | None = None  # IR-06: a named configuration of the scene's project
+    config_values: Mapping[str, Any] | None = None  # its values, when from the suite's own table
 
     def variations(self) -> dict[str, Any] | None:
         if not self.randomize and not self.faults:
@@ -287,10 +289,19 @@ _SCENARIO_KEYS = {
     "atol",
     "randomize",
     "fault",
+    "config",
+    "configs",
 }
 
 
-def _scenario_from_toml(raw: Mapping[str, Any], base: Path, file: Path, k: int) -> TestScenario:
+def _scenario_from_toml(
+    raw: Mapping[str, Any],
+    base: Path,
+    file: Path,
+    k: int,
+    tables: Mapping[str, Mapping[str, Any]] | None = None,
+) -> list[TestScenario]:
+    """One scenario, or one per name in `configs = [...]` (IR-06), each reported separately."""
     where = f"{file.name}: scenario {raw.get('name', k + 1)!r}"
     unknown = sorted(set(raw) - _SCENARIO_KEYS)
     if unknown:
@@ -310,11 +321,45 @@ def _scenario_from_toml(raw: Mapping[str, Any], base: Path, file: Path, k: int) 
     scene = Path(raw["scene"])
     if not scene.is_absolute():
         scene = (base / scene).resolve()
-    params = {n: _param(f"{where}: params.{n}", v) for n, v in raw.get("params", {}).items()}
+    names = [raw["config"]] if "config" in raw else list(raw.get("configs", []))
+    if "config" in raw and "configs" in raw:
+        raise SuiteError(f"{where}: use config or configs, not both")
+    if not names:
+        names = [None]
+    out = []
+    for cfg_name in names:
+        out.append(
+            _one_scenario(raw, scene, criteria, where, file, cfg_name, len(names) > 1, tables)
+        )
+    return out
+
+
+def _one_scenario(
+    raw: Mapping[str, Any],
+    scene: Path,
+    criteria: list[Criterion],
+    where: str,
+    file: Path,
+    cfg_name: str | None,
+    several: bool,
+    tables: Mapping[str, Mapping[str, Any]] | None,
+) -> TestScenario:
+    from simview.io.configs import ConfigError, resolve
+
+    cfg_values: dict[str, Any] | None = None
+    if cfg_name is not None:
+        try:
+            cfg_values = resolve(str(cfg_name), scene, tables)
+        except ConfigError as exc:
+            raise SuiteError(f"{where}: {exc}") from None
+    params: dict[str, Any] = dict(cfg_values or {})
+    params.update({n: _param(f"{where}: params.{n}", v) for n, v in raw.get("params", {}).items()})
     grid = {n: _grid(f"{where}: grid.{n}", v) for n, v in raw.get("grid", {}).items()}
+    for n in grid:
+        params.pop(n, None)  # a grid axis wins over the configuration's value
     try:
         return TestScenario(
-            name=str(raw["name"]),
+            name=f"{raw['name']} [{cfg_name}]" if several else str(raw["name"]),
             scene=scene,
             duration=float(raw["duration"]),
             criteria=criteria,
@@ -327,6 +372,8 @@ def _scenario_from_toml(raw: Mapping[str, Any], base: Path, file: Path, k: int) 
             atol=float(raw.get("atol", 1e-9)),
             randomize=dict(raw.get("randomize", {})),
             faults=[dict(f) for f in raw.get("fault", [])],
+            config=str(cfg_name) if cfg_name is not None else None,
+            config_values=cfg_values,
         )
     except SuiteError as exc:
         raise SuiteError(f"{file.name}: {exc}") from None
@@ -351,9 +398,14 @@ def load_suite(path: str | Path) -> TestSuite:
         raw = tomllib.loads(path.read_text(encoding="utf-8"))
     except tomllib.TOMLDecodeError as exc:
         raise SuiteError(f"{path.name}: {exc}") from None
-    unknown = sorted(set(raw) - {"name", "scenario"})
+    unknown = sorted(set(raw) - {"name", "scenario", "configs"})
     if unknown:
         raise SuiteError(f"{path.name}: unknown top-level keys {', '.join(unknown)}")
     items = raw.get("scenario", [])
-    scenarios = [_scenario_from_toml(s, path.parent, path, k) for k, s in enumerate(items)]
+    tables = raw.get("configs", {})
+    scenarios = [
+        sc
+        for k, s in enumerate(items)
+        for sc in _scenario_from_toml(s, path.parent, path, k, tables)
+    ]
     return TestSuite(str(raw.get("name", path.stem)), scenarios, path)

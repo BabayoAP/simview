@@ -73,6 +73,8 @@ PARAM, PARAMS = "param", "params"
 # "faults": [...]}, "seed": int | None}. The sim reloads the scene with them added (and the
 # seed, if given) and answers READY, whose "robustness" key carries what the panel shows:
 # the scene's own declarations, the targets it offers, this run's draws, and any error.
+# The message may also carry "params" ({name: value}) and "config" (a configuration's name,
+# IR-06): the scene loads with those parameter values, and the run's manifest names the config.
 VARIATIONS = "variations"
 # Events, sim -> UI: {"event": name, ...}
 READY, ERROR, LOG, DRAWS, STOPPED = "ready", "error", "log", "draws", "stopped"

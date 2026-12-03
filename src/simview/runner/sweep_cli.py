@@ -34,6 +34,11 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument(
         "--grid", action="append", default=[], metavar="NAME=V1,V2,...", help="repeatable"
     )
+    p.add_argument(
+        "--config",
+        metavar="NAME",
+        help="a named configuration of the scene's project (IR-06); --param and --grid win",
+    )
     p.add_argument("--metric", action="append", default=[], help="repeatable (default: all)")
     p.add_argument("--workers", type=int, help="processes (default: CPU count; 0 = in process)")
     p.add_argument("--out", type=Path, help="results folder (default runs/sweep-<time>)")
@@ -89,8 +94,9 @@ def main(argv: list[str] | None = None) -> int:
             on_trial=show,
             variations=variations,
             resume=args.resume,
+            config=args.config,
         )
-    except (FileNotFoundError, KeyError, ValueError) as exc:
+    except (FileNotFoundError, KeyError, ValueError) as exc:  # ConfigError is a ValueError
         print(f"error: {exc}")
         return 2
     failed = int((~res.ok).sum())

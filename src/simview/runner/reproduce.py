@@ -77,7 +77,12 @@ def reproduce(
         raise ReproduceError(f"{info.name}: its scene file {info.scene or '(none)'} is not found")
     manifest = read_manifest(path)
     try:
-        scene = load_scene(info.scene, params=info.params, seed=info.seed)
+        scene = load_scene(
+            info.scene,
+            params=info.params,
+            seed=info.seed,
+            config=(manifest or {}).get("config"),
+        )
     except Exception as exc:
         raise ReproduceError(f"{info.scene} failed to load: {exc}") from exc
     tmp = Path(tempfile.mkdtemp(prefix="simview-reproduce-"))

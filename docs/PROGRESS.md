@@ -21,6 +21,7 @@ Decisions made along the way are in [DECISIONS.md](DECISIONS.md). Newest last.
 | M12: Scenario tests + reproducibility (PRD 1.5) | ✅ Approved 2026-11-22, merged into `main` (PR #6) | `m12-scenario-tests` | ST-01–ST-03, RP-01, RP-02 |
 | M13: Randomization + faults (PRD 1.6) | ✅ Approved 2026-12-01, merged into `main` (PR #8) | `m13-randomization-faults` | SR-01, SR-02, MO-02 (live check pending) |
 | M14: Ease of use (PRD 1.7) | ✅ Approved 2026-12-03, merged into `main` (PR #9) | `m14-ease-of-use` | IR-02, IR-05, IR-07, IR-09, DA-08 |
+| M15: Scene builder + configurations (PRD 1.7) | Built 2026-12-03 (with the M14 demo fixes), awaiting approval | `m15-polish-viewport` | IR-04, IR-06 |
 
 ## M1: Skeleton + design system
 
@@ -715,6 +716,53 @@ dependencies.
   job cancel (`taskkill /T`) and the SIGKILL tests are POSIX-only here; CI covers Windows for
   the rest.
 
+## M15: Scene builder + configurations (PRD 1.7, built 2026-12-03, awaiting approval)
+
+Branch `m15-polish-viewport` (off `main` after PR #9). It starts with the owner's notes from
+the M14 demo, then builds IR-04 and IR-06.
+
+**From the demo (D-161, D-162):**
+- Tooltips were "iffy": themed `QToolTip`, 350 ms wake-up; the viewport's buttons now name
+  themselves on hover (VTK buttons have no tooltips).
+- "Project guides don't apply to all templates": the guided run follows the open scene. The
+  fault step names a fault and target the scene has (GPS outage only where there is a GPS), a
+  scene with nothing faultable gets an *Add a variation* step, and steps that don't apply are
+  skipped.
+- Viewport controls were small: on a 2× display the toolbar was 10 pt (sized in device pixels).
+  Buttons are 36 logical px scaled by the display ratio, the ViewCube is larger, the triad's
+  labels are readable on dark.
+
+**IR-04 Scene Builder (D-163, D-164):** File → Scene Builder… (and *Build a Scene* on the start
+screen). Add entities and sensors from the toolbox catalog (read from constructor signatures),
+set options, parameters, faults and variations (pulled from the Faults & Variations panel) and a
+diagram; the live preview is the code that gets written. It writes one marked block into
+`scene.py` and keeps everything outside it.
+
+**IR-06 Configurations (D-165, D-166):** a toolbar picker, Project → Configurations… (editor)
+and Compare Configurations…; stored in the project; `--config` on `simview run` and
+`simview sweep`; `config` / `configs` on suite scenarios; the manifest records the name.
+
+### M15 requirement mapping
+
+- IR-04 ✅ `tests/builder/test_builder.py` (core: a two-drone scene with GPS and IMU runs
+  headless, re-opens as the same spec, a hand-written function outside the block survives,
+  hand-written files are never overwritten, every refusal names its reason) and
+  `tests/ui/test_scene_builder.py` (the same scene built through the window's widgets, saved,
+  loaded in the app, reopened for editing).
+- IR-06 ✅ `tests/io/test_configs.py` (a run with `--config` changes the parameters and the
+  manifest says so; a sweep, a suite per configuration reports each separately; a suite naming
+  a missing configuration is rejected when it loads) and `tests/ui/test_configs_ui.py` (picker
+  reloads the scene, Apply keeps it, project round trip, editor, comparison).
+- Demo fixes ✅ `tests/ui/test_help.py::test_tour_only_asks_for_what_the_open_template_can_do`
+  (drone delivery is asked for a GPS outage on a GPS, the UR5 never is) and
+  `tests/ui/test_viewport_gl.py::test_toolbar_buttons_are_large_and_name_themselves_on_hover`.
+- GUI (manual check, §0 rule 5): screenshots checked on a 2× display: the viewport (dark),
+  the Scene Builder (dark and light) and the Configurations editor (dark). Fixed from them: the
+  builder's Add buttons and Seed spin box were unstyled (white on dark), so they are now themed
+  push buttons and a line edit. **Not yet checked by a person at the mouse:** dragging through
+  the builder end to end, the Compare window, the light-theme viewport.
+- Tests: 781 pass (offline, 24 skipped) + 20 GL tests on the Mac display, lint clean.
+
 ## Next
 
 1. M10 (PR #4), M11 (PR #5) and M12 (PR #6) approved 2026-11-22 and merged into `main`, CI
@@ -724,9 +772,10 @@ dependencies.
    suite 8/8 and a 32-sample run 32/32. The Mac NF-02/NF-03 rerun is done (2026-12-01):
    every NF target passes on the reference hardware (table under M10 part 1).
    **M1–M12 are complete.** The owner took every default (D-148): M13 (SR-01, SR-02, MO-02)
-   was approved and merged (PR #8). PRD 1.7 approved (D-154). **M14 (ease of use) is built**
-   on `m14-ease-of-use`, awaiting approval; then M15 = IR-04 scene builder + IR-06 named
-   configurations. Open item: the MO-02 live acceptance run on a quiet machine (still busy
+   was approved and merged (PR #8). PRD 1.7 approved (D-154). M14 (ease of use) approved and
+   merged 2026-12-03 (PR #9). **M15 (IR-04 scene builder + IR-06 named configurations, plus the
+   demo fixes) is built** on `m15-polish-viewport`, awaiting approval; then IR-03, IR-01,
+   IR-11, IR-12. Open item: the MO-02 live acceptance run on a quiet machine (still busy
    2026-12-01). See `QUESTIONS_FOR_TOMORROW.md`.
 2. macOS GL CI: resolved. Every CI run since M10 (PRs #4–#6) is green on all jobs, including
    `gl (macos-latest)`; the exit-133 crash from M7 has not come back (checked 2026-12-01).
