@@ -42,6 +42,8 @@ def journal_trials(out):
     return [json.loads(x)["trial"] for x in p.read_text().splitlines()] if p.exists() else []
 
 
+@pytest.mark.timing
+@pytest.mark.flaky(reruns=2)  # can time out under full-suite load; passes alone
 def test_job_runs_a_sweep_in_the_background_with_progress(scene, tmp_path):
     mgr = JobManager(tmp_path / "jobs")
     out = tmp_path / "sw"

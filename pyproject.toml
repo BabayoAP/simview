@@ -30,7 +30,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "pytest-cov>=5", "ruff>=0.6"]
+dev = ["pytest>=8", "pytest-cov>=5", "pytest-xdist>=3.6", "pytest-rerunfailures>=15", "ruff>=0.6"]
 # RL (PRD §8.1): Gymnasium envs, Stable-Baselines3 vector envs and PPO (pulls in PyTorch).
 rl = ["gymnasium>=1.0", "stable-baselines3>=2.3"]
 
@@ -69,5 +69,6 @@ markers = [
     "network: downloads robots from MuJoCo Menagerie (skipped when SIMVIEW_OFFLINE=1)",
     "gl: needs an OpenGL display (runs only when SIMVIEW_GL=1)",
     "slow: takes about a minute or more (runs by default; skip with -m \"not slow\")",
+    "timing: asserts wall-clock speed; fails under parallel load, so run it serially (see CLAUDE.md)",
 ]
 addopts = "-ra"

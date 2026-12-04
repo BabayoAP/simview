@@ -75,6 +75,7 @@ def test_ready_describes_the_scene(client):
     assert f.bodies.shape == (len(desc.body_names), 7)
 
 
+@pytest.mark.timing
 def test_real_time_pacing_and_latency(client):
     """SE-10 at 1.0x, and NF-04: state reaches the UI within 20 ms."""
     client.start(PICK)
@@ -94,6 +95,7 @@ def test_real_time_pacing_and_latency(client):
     assert np.median(latencies) < 0.020
 
 
+@pytest.mark.timing
 def test_speed_and_flat_out(client):
     client.start(PICK)
     wait_for(client, proto.READY)

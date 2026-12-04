@@ -27,13 +27,19 @@ uv venv --python 3.12 .venv && uv pip install -e ".[dev]"   # setup
 .venv/bin/simview [--theme light]                           # GUI
 .venv/bin/simview run examples/bouncing_ball.py --headless   # headless run
 QT_QPA_PLATFORM=offscreen .venv/bin/pytest                   # tests (SIMVIEW_OFFLINE=1 skips downloads)
+pytest -n 8 -m "not timing" && pytest -m timing             # faster: parallel, then speed checks serially
 SIMVIEW_GL=1 .venv/bin/pytest -m gl                           # OpenGL viewport tests (needs a display)
 .venv/bin/ruff check . && .venv/bin/ruff format --check .    # lint (ruff 0.17.5, pinned in CI)
+pre-commit install                                           # once per clone: ruff on every commit
 ```
 
-Windows dev box: `.venv/Scripts/…` (Python 3.13, pip, no uv); tests with
+Windows dev box: `.venv/Scripts/…` (Python 3.13; uv and pre-commit installed 2026-12-03); tests with
 `QT_QPA_PLATFORM=offscreen SIMVIEW_OFFLINE=1 SIMVIEW_CACHE=$TEMP/svcache`; GL tests with
 `QT_QPA_PLATFORM=windows SIMVIEW_GL=1 -m gl`. Use `--cov=simview` (not `simview.core` alone).
+
+Parallel work: one git worktree per branch (`git worktree add ../simview-wt/<branch> <branch>`,
+own `.venv` via uv, ~30 s) instead of switching branches in place (entry points differ).
+`timing` tests assert wall-clock speed and fail under `-n`; run them serially.
 
 **Verify (definition of done):** lint clean + full test suite green locally (+ `-m gl` when the
 viewport changed). Iterate with `pytest tests/<area>` first; full suite once before commit.

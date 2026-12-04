@@ -1,0 +1,8 @@
+# Same ruff version and checks as CI (.github/workflows), run on `git commit`.
+# One-time setup per clone: `pre-commit install`.
+repos:
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.5
+    hooks:
+      - id: ruff-check
+      - id: ruff-format

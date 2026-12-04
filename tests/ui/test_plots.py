@@ -177,6 +177,7 @@ def test_exports_use_the_light_theme(panel, tmp_path, qapp):
     assert view.widget.backgroundBrush().color().name().upper() == tokens.color("dark", "bg.panel")
 
 
+@pytest.mark.timing
 def test_ten_signals_of_100k_samples_redraw_at_30_fps(qapp):
     """DA-01: 10 signals x 100k samples update at >= 30 FPS (median redraw < 33 ms)."""
     names = tuple(f"s{k}" for k in range(10))
