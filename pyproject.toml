@@ -69,6 +69,7 @@ markers = [
     "network: downloads robots from MuJoCo Menagerie (skipped when SIMVIEW_OFFLINE=1)",
     "gl: needs an OpenGL display (runs only when SIMVIEW_GL=1)",
     "slow: takes about a minute or more (runs by default; skip with -m \"not slow\")",
+    "visual: screenshot vs stored per-OS reference (runs only when SIMVIEW_VISUAL=1)",
     "timing: asserts wall-clock speed; fails under parallel load, so run it serially (see CLAUDE.md)",
 ]
 addopts = "-ra"

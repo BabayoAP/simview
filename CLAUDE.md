@@ -40,6 +40,9 @@ Windows dev box: `.venv/Scripts/…` (Python 3.13; uv and pre-commit installed 2
 Parallel work: one git worktree per branch (`git worktree add ../simview-wt/<branch> <branch>`,
 own `.venv` via uv, ~30 s) instead of switching branches in place (entry points differ).
 `timing` tests assert wall-clock speed and fail under `-n`; run them serially.
+Screenshot regression: `SIMVIEW_VISUAL=1 pytest -m visual` compares themed screens with
+per-OS references in `tests/ui/visual_refs/<platform>/` (`SIMVIEW_VISUAL_UPDATE=1` rewrites them;
+look at the saved diff first). Run it after any theme/token/layout change.
 
 **Verify (definition of done):** lint clean + full test suite green locally (+ `-m gl` when the
 viewport changed). Iterate with `pytest tests/<area>` first; full suite once before commit.
