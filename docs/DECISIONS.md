@@ -1575,3 +1575,15 @@ whole model. Discrete: probability bars at the cursor row, the most likely actio
 the rest at reduced alpha, y fixed to 0..1, actions as tick labels. Gaussian: one density per
 action dimension over mean ± 4σ, Okabe-Ito colours. With no cursor (live) it shows the newest
 row. Items are reused while the layout holds (no rebuild per cursor move).
+
+**D-171 — ML-06 camera overlays are debug draws, painted by the Cameras panel (2026-12-03,
+pending owner approval).** No new panel: `ctx.draw.box2d(camera, (x0, y0, x1, y1), label=)`,
+`ctx.draw.detections(camera, boxes, labels, scores, min_score=)` and
+`ctx.draw.heatmap(camera, (H, W) map, alpha=, lo=, hi=)` add draw records tagged with the camera's
+stream name (a 7th payload field, `camera`). They ride the existing DRAWS event and the
+history's draws-by-tick, so they show live and replay when scrubbing with no new IPC or log
+format; the 3D view ignores those kinds. Boxes are in image pixels (top-left origin, the
+detector convention) and keep their place when the image is scaled; labels sit on a chip in the
+box colour with light or dark text by luminance; heatmaps are stretched over the image on
+viridis (NaN cells transparent), drawn under the boxes. Overlays are not written into saved run
+files (draws never were). Example: `examples/camera_overlays.py` (a depth-based toy detector).

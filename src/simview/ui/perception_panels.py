@@ -3,6 +3,9 @@
 - `CamerasPanel`: the rig's feeds as a grid of thumbnails; click one to enlarge it, click the
   enlarged view (or Back) to return to the grid.
 - `BevPanel`: the top-down BEV map with the ego pose as an arrow.
+- Camera overlays (ML-06): `ctx.draw.box2d / detections / heatmap` from scene code are painted
+  on their camera's thumbnail and enlarged view, live and when scrubbing (they travel with the
+  debug draws, so the timeline replays them).
 - `PerceptionHistory`: the snapshot and camera rows a live session's pipelines logged, as
   `Snapshots` for timeline scrubbing, written beside the run log when the session is saved.
 
@@ -19,7 +22,16 @@ from typing import Any
 
 import numpy as np
 from qtpy.QtCore import QPointF, QRectF, Qt, Signal
-from qtpy.QtGui import QColor, QImage, QMouseEvent, QPainter, QPaintEvent, QPen, QPolygonF
+from qtpy.QtGui import (
+    QColor,
+    QFontMetrics,
+    QImage,
+    QMouseEvent,
+    QPainter,
+    QPaintEvent,
+    QPen,
+    QPolygonF,
+)
 from qtpy.QtWidgets import (
     QGridLayout,
     QHBoxLayout,
@@ -58,6 +70,8 @@ class ImageView(QWidget):
         self._qimage: QImage | None = None
         self.hint = ""
         self.ego_px: tuple[float, float, float] | None = None  # col, row, yaw (image pixels)
+        self.overlays: list[tuple] = []  # ML-06: this camera's box2d / heatmap draw records
+        self._heat: list[QImage] = []  # the heatmaps, coloured once per set_overlays
         if min_width:
             self.setMinimumSize(min_width, int(min_width * 3 / 4))
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
@@ -66,6 +80,16 @@ class ImageView(QWidget):
         self.image = img
         self._qimage = None if img is None else to_qimage(img)
         self.hint = hint
+        self.update()
+
+    def set_overlays(self, overlays: list[tuple]) -> None:
+        """ML-06: the camera overlay draw records to paint over the image."""
+        from simview.ipc.protocol import same_draws
+
+        if same_draws(self.overlays, overlays):
+            return
+        self.overlays = list(overlays)
+        self._heat = [_heat_image(o) for o in self.overlays if o[0] == "heatmap"]
         self.update()
 
     def _target(self) -> QRectF | None:
@@ -89,6 +113,8 @@ class ImageView(QWidget):
             return
         p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, False)
         p.drawImage(rect, self._qimage)
+        if self.overlays:
+            self._paint_overlays(p, rect, name)
         if self.ego_px is not None:
             col, row, yaw = self.ego_px
             s = rect.width() / self._qimage.width()
@@ -106,10 +132,65 @@ class ImageView(QWidget):
             p.drawPolygon(arrow)
         p.end()
 
+    def _paint_overlays(self, p: QPainter, rect: QRectF, theme_name: str) -> None:
+        assert self._qimage is not None
+        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
+        for heat in self._heat:  # heatmaps first, boxes on top
+            p.drawImage(rect, heat)
+        s = rect.width() / self._qimage.width()
+        font = theme.font("caption")
+        metrics = QFontMetrics(font)
+        p.setFont(font)
+        pad = tokens.SPACING[0] / 2
+        for kind, pts, color, size, text, *_ in self.overlays:
+            if kind != "box2d":
+                continue
+            (x0, y0, _), (x1, y1, _) = pts
+            box = QRectF(rect.left() + x0 * s, rect.top() + y0 * s, (x1 - x0) * s, (y1 - y0) * s)
+            c = _qcolor(color, theme_name)
+            pen = QPen(c, float(size))
+            pen.setJoinStyle(Qt.PenJoinStyle.MiterJoin)
+            p.setPen(pen)
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawRect(box)
+            if not text:
+                continue
+            w, h = metrics.horizontalAdvance(text) + 2 * pad, metrics.height()
+            top = box.top() - h if box.top() - h >= rect.top() else box.top()
+            chip = QRectF(box.left() - size / 2, top, w, h)
+            p.fillRect(chip, c)
+            p.setPen(_ink_on(c))
+            p.drawText(chip, Qt.AlignmentFlag.AlignCenter, text)
+
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:  # noqa: N802 (Qt API)
         if event.button() == Qt.MouseButton.LeftButton:
             self.clicked.emit()
         super().mouseReleaseEvent(event)
+
+
+def _qcolor(name: str, theme_name: str) -> QColor:
+    """A theme token ("accent") or any colour name / "#rrggbb"."""
+    return QColor(tokens.color(theme_name, name) if name in tokens.COLORS[theme_name] else name)
+
+
+def _ink_on(c: QColor) -> QColor:
+    """Readable label text on a box colour: light on dark fills, dark on light ones."""
+    light = 0.2126 * c.redF() + 0.7152 * c.greenF() + 0.0722 * c.blueF() > 0.5
+    return QColor(tokens.color("light" if light else "dark", "text.primary"))
+
+
+def _heat_image(record: tuple) -> QImage:
+    """A heatmap draw record as an RGBA image (viridis, its alpha; NaN cells transparent)."""
+    from simview.ui.viewport.model import colormap
+
+    ((lo, hi, alpha),) = record[1]
+    data = np.asarray(record[5], dtype=np.float32)
+    h, w = data.shape
+    rgba = np.empty((h, w, 4), dtype=np.uint8)
+    rgba[..., :3] = colormap(np.nan_to_num(data, nan=lo), lo, hi).reshape(h, w, 3)
+    rgba[..., 3] = np.where(np.isfinite(data), round(alpha * 255), 0)
+    img = QImage(rgba.data, w, h, 4 * w, QImage.Format.Format_RGBA8888)
+    return img.copy()  # own the pixels (rgba is freed)
 
 
 class _Thumb(QWidget):
@@ -211,6 +292,7 @@ class CamerasPanel(QStackedWidget):
             return
         view = self.thumbs[name].view
         self.big.set_image(view.image, view.hint)
+        self.big.set_overlays(view.overlays)
         self.big_label.setText(name)
         self.setCurrentIndex(self.ENLARGED)
 
@@ -222,6 +304,19 @@ class CamerasPanel(QStackedWidget):
         t.view.set_image(rgb, hint)
         if self.enlarged == name:
             self.big.set_image(rgb, hint)
+
+    def set_overlays(self, draws: list[tuple]) -> None:
+        """ML-06: hand each camera its overlay draw records (box2d, heatmap) out of a frame's
+        debug draws; cameras with none are cleared."""
+        from simview.core.draw import CAMERA_KINDS
+
+        per: dict[str, list[tuple]] = {name: [] for name in self.thumbs}
+        for d in draws:
+            if d[0] in CAMERA_KINDS and len(d) > 6 and d[6] in per:
+                per[d[6]].append(d)
+        for name, items in per.items():
+            self.thumbs[name].view.set_overlays(items)
+        self.big.set_overlays(per.get(self.enlarged, []) if self.enlarged else [])
 
     def image(self, name: str) -> np.ndarray | None:
         t = self.thumbs.get(name)

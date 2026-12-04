@@ -33,9 +33,9 @@ def window(qapp, settings, tmp_path, monkeypatch):
     w.close()
 
 
-def run_rig(qapp, w, seconds=1.3):
+def run_rig(qapp, w, seconds=1.3, scene=RIG):
     """Run the rig scene flat out for `seconds` of sim time, then pause."""
-    w.load_scene(RIG)
+    w.load_scene(scene)
     pump(qapp, lambda: loaded(w) and w.history is not None and w.client.frame() is not None)
     w.speed_box.setCurrentIndex(w.speed_box.findText("Max"))
     w.run()
@@ -183,3 +183,76 @@ def test_saved_run_reopens_with_its_perceived_world(qapp, window):
     np.testing.assert_array_equal(w.bev_panel.view.image, snap.bev)
     cam = saved.camera_at("ego.cam1", h.time_of(i)).rgb
     np.testing.assert_array_equal(w.cameras_panel.image("ego.cam1"), cam)
+
+
+# -- ML-06: camera overlays ------------------------------------------------------------------
+def _overlay_payload():
+    from simview.core.draw import DrawList
+    from simview.ipc import protocol as proto
+
+    d = DrawList()
+    d.box2d("ego.cam2", (4, 4, 12, 10), label="car 0.90", color="#ff0000", width=2)
+    d.heatmap("ego.cam1", np.array([[0.0, 1.0], [1.0, 0.0]]), alpha=1.0)
+    d.line((0, 0, 0), (1, 1, 1))  # a 3D draw: not a camera overlay
+    return proto.draws_payload(d.snapshot())
+
+
+def test_cameras_panel_paints_boxes_and_heatmaps_on_their_camera(qapp):
+    panel = CamerasPanel(lambda: None)
+    panel.resize(700, 300)
+    panel.set_cameras(CAMS)
+    img = np.zeros((12, 16, 3), dtype=np.uint8)
+    for c in CAMS:
+        panel.show_frame(c, img)
+    panel.set_overlays(_overlay_payload())
+    assert [o[0] for o in panel.thumbs["ego.cam2"].view.overlays] == ["box2d"]
+    assert [o[0] for o in panel.thumbs["ego.cam1"].view.overlays] == ["heatmap"]
+    assert panel.thumbs["ego.cam0"].view.overlays == []
+    panel.show()
+    qapp.processEvents()
+
+    def pixel(view, col, row):  # the colour at an image pixel, as painted
+        shot = view.grab().toImage()
+        r = view._target()
+        s = r.width() / 16
+        return shot.pixelColor(int(r.left() + col * s), int(r.top() + row * s))
+
+    box = panel.thumbs["ego.cam2"].view
+    edge, inside = pixel(box, 8, 4.1), pixel(box, 8, 7)
+    assert edge.red() > 200 and edge.green() < 60  # the box's top edge
+    assert inside.red() < 30  # not filled
+    heat = panel.thumbs["ego.cam1"].view
+    assert pixel(heat, 2, 2).name() != pixel(heat, 12, 2).name()  # low vs high cell
+    # the enlarged view shows the same overlays
+    box.clicked.emit()
+    assert panel.big.overlays == box.overlays
+    panel.set_overlays([])
+    assert box.overlays == [] and panel.big.overlays == []
+
+
+def test_overlays_follow_the_timeline(qapp, window, tmp_path):
+    """ML-06 end to end: a controller boxes something on a camera; live and scrubbed."""
+    scene = tmp_path / "overlay_scene.py"
+    scene.write_text(
+        RIG.read_text(encoding="utf-8") + "\n\n@scene.controller()\n"
+        "def detector(t, state, ctx):\n"
+        "    x = 2.0 + 20.0 * t\n"
+        "    ctx.draw.box2d('ego.cam0', (x, 4, x + 8, 12), label=f'thing {t:.2f}')\n",
+        encoding="utf-8",
+    )
+    w = window
+    run_rig(qapp, w, scene=scene)
+    view = w.cameras_panel.thumbs["ego.cam0"].view
+    w.to_live()
+    pump(qapp, lambda: bool(view.overlays))
+    assert view.overlays[0][0] == "box2d"
+    h = w.history
+    w.seek(h.index_at(0.25))
+    qapp.processEvents()
+    (early,) = view.overlays
+    w.seek(h.index_at(1.05))
+    qapp.processEvents()
+    (late,) = view.overlays
+    assert early[1][0][0] < late[1][0][0]  # the box moved right with time
+    assert float(early[4].split()[1]) <= 0.25 < float(late[4].split()[1])
+    assert w.cameras_panel.thumbs["ego.cam1"].view.overlays == []

@@ -227,8 +227,9 @@ def _camera_streams(sensor: Any) -> list[str]:  # noqa: ANN401 - any sensor
 
 
 def draws_payload(draws: list[Any]) -> list[tuple]:
-    """Draw records as plain tuples for sending: (kind, points, color, size, text, data)."""
-    return [(d.kind, d.points, d.color, d.size, d.text, d.data) for d in draws]
+    """Draw records as plain tuples for sending: (kind, points, color, size, text, data,
+    camera); `camera` is "" except for camera overlays (ML-06)."""
+    return [(d.kind, d.points, d.color, d.size, d.text, d.data, d.camera) for d in draws]
 
 
 def same_draws(a: list[tuple] | None, b: list[tuple]) -> bool:
@@ -237,7 +238,7 @@ def same_draws(a: list[tuple] | None, b: list[tuple]) -> bool:
     if a is None or len(a) != len(b):
         return False
     for x, y in zip(a, b, strict=True):
-        if x[:5] != y[:5]:
+        if x[:5] != y[:5] or x[6:] != y[6:]:
             return False
         dx, dy = x[5], y[5]
         if dx is dy:

@@ -823,6 +823,7 @@ class MainWindow(QMainWindow):
             if draws is not self._drawn:
                 self._drawn = draws
                 self.sim_view.set_draws(draws)
+                self.cameras_panel.set_overlays(draws)  # ML-06
             self.sim_view.update_frame(frame, trails)
             if self.inspector is not None:
                 self.inspector.update_frame(frame)
